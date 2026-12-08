@@ -8,11 +8,24 @@ Secrets never appear here; see aate.config.credentials.
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, HttpUrl, field_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    field_validator,
+    model_validator,
+)
 
+from aate.domain.marketdata import Timeframe
 from aate.domain.types import PositiveDec, to_decimal
 
 SUPPORTED_CONFIG_VERSION = 1
+
+# Timeframes the Trend-Pullback baseline reads (15m entry, 1h structure, 4h regime). The feature
+# configuration must fit the candle history of every one of them.
+FEATURE_TIMEFRAMES: tuple[Timeframe, ...] = (Timeframe.M15, Timeframe.H1, Timeframe.H4)
 
 PercentDec = Annotated[Decimal, BeforeValidator(to_decimal), Field(ge=0, lt=100)]
 # Basis points: 1 bp = 0.01%. Upper bound 10_000 bp = 100%.
@@ -110,6 +123,118 @@ class UniverseConfig(ConfigModel):
     max_order_book_age_seconds: PositiveDec
 
 
+class FeaturesConfig(ConfigModel):
+    """Indicator parameters for the feature engine (M2a).
+
+    ALL VALUES ARE INITIAL HYPOTHESES, not optimized; validate in backtest and paper trading.
+    Optional section as a whole; when present every value is REQUIRED and has no default
+    (ADR-006). The same periods (in candles) apply to every timeframe, so a given period spans a
+    very different amount of wall-clock time on 15m than on 4h; ``vwap_window_hours`` is the
+    only value expressed in time.
+
+    Warm-up rule: an indicator is unavailable (never filled or extrapolated) until at least
+    ``min_candles_*`` closed candles exist. Recursive indicators (EMA, Wilder ATR/RSI/ADX) are
+    seeded with a simple average, so ``warmup_multiple`` adds extra candles beyond the minimum
+    to let the seed's influence decay. With ``warmup_multiple = 1`` the requirement is the bare
+    minimum needed to produce a value at all.
+    """
+
+    ema_fast_period: int = Field(gt=1)
+    ema_slow_period: int = Field(gt=1)
+    atr_period: int = Field(gt=0)
+    adx_period: int = Field(gt=0)
+    rsi_period: int = Field(gt=0)
+    # Rolling VWAP over this many hours of closed candles (not anchored to a day boundary,
+    # because the exchange's day/4h alignment is unconfirmed). Must be a whole number of candles
+    # on every timeframe in FEATURE_TIMEFRAMES.
+    vwap_window_hours: int = Field(gt=0)
+    # Volume ratio baseline: mean volume of this many candles BEFORE the newest one.
+    volume_period: int = Field(gt=0)
+    # OBV net-flow ratio window (candles).
+    obv_period: int = Field(gt=0)
+    # A swing pivot needs ``swing_left`` lower candles before it and ``swing_right`` candles
+    # after it that do not exceed it. It only becomes known ``swing_right`` candles later.
+    swing_left: int = Field(gt=0)
+    swing_right: int = Field(gt=0)
+    # Volatility percentile: rank of the newest ATR/close among this many trailing values.
+    volatility_percentile_lookback: int = Field(gt=1)
+    # Extra warm-up for recursive indicators, as a multiple of the indicator period (>= 1).
+    warmup_multiple: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _check_relations(self) -> "FeaturesConfig":
+        if self.ema_fast_period >= self.ema_slow_period:
+            raise ValueError("ema_fast_period must be smaller than ema_slow_period")
+        return self
+
+    # ---- warm-up requirements (closed candles needed before the feature is available)
+
+    @property
+    def min_candles_ema_fast(self) -> int:
+        return self.warmup_multiple * self.ema_fast_period
+
+    @property
+    def min_candles_ema_slow(self) -> int:
+        return self.warmup_multiple * self.ema_slow_period
+
+    @property
+    def min_candles_atr(self) -> int:
+        # The first true range needs a previous close, hence the extra candle.
+        return self.warmup_multiple * self.atr_period + 1
+
+    @property
+    def min_candles_rsi(self) -> int:
+        return self.warmup_multiple * self.rsi_period + 1
+
+    @property
+    def min_candles_adx(self) -> int:
+        # Two smoothing stages: the first ADX needs 2 * period candles (DI seed, then DX seed).
+        return (self.warmup_multiple + 1) * self.adx_period
+
+    @property
+    def min_candles_volume_ratio(self) -> int:
+        return self.volume_period + 1
+
+    @property
+    def min_candles_obv(self) -> int:
+        return self.obv_period + 1
+
+    @property
+    def min_candles_swing(self) -> int:
+        return self.swing_left + self.swing_right + 1
+
+    @property
+    def min_candles_volatility_percentile(self) -> int:
+        # Every ATR value inside the window must itself be past its warm-up.
+        return self.warmup_multiple * self.atr_period + self.volatility_percentile_lookback
+
+    def vwap_candles(self, timeframe: Timeframe) -> int:
+        """Candles in the rolling VWAP window. Raises ValueError if the window is not whole."""
+        window_seconds = self.vwap_window_hours * 3600
+        step = int(timeframe.duration.total_seconds())
+        if window_seconds % step != 0:
+            raise ValueError(
+                f"vwap_window_hours={self.vwap_window_hours} is not a whole number of "
+                f"{timeframe.value} candles"
+            )
+        return window_seconds // step
+
+    def required_candles(self, timeframe: Timeframe) -> int:
+        """Largest warm-up requirement of any feature on ``timeframe``."""
+        return max(
+            self.min_candles_ema_fast,
+            self.min_candles_ema_slow,
+            self.min_candles_atr,
+            self.min_candles_rsi,
+            self.min_candles_adx,
+            self.min_candles_volume_ratio,
+            self.min_candles_obv,
+            self.min_candles_swing,
+            self.min_candles_volatility_percentile,
+            self.vwap_candles(timeframe),
+        )
+
+
 class LoggingConfig(ConfigModel):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     json_output: bool = True
@@ -122,6 +247,7 @@ class AppConfig(ConfigModel):
     private_exchange: PrivateExchangeConfig | None = None
     market_data: MarketDataConfig | None = None
     universe: UniverseConfig | None = None
+    features: FeaturesConfig | None = None
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
 
     @field_validator("config_version")
@@ -133,3 +259,18 @@ class AppConfig(ConfigModel):
                 f"this build supports {SUPPORTED_CONFIG_VERSION}"
             )
         return value
+
+    @model_validator(mode="after")
+    def _features_fit_history(self) -> "AppConfig":
+        """Indicator periods must fit the stored history, or startup aborts (fail-closed)."""
+        if self.features is None or self.market_data is None:
+            return self
+        lookback = self.market_data.history_lookback_candles
+        for timeframe in FEATURE_TIMEFRAMES:
+            needed = self.features.required_candles(timeframe)  # ValueError -> config error
+            if needed > lookback:
+                raise ValueError(
+                    f"features need {needed} closed {timeframe.value} candles but "
+                    f"market_data.history_lookback_candles is {lookback}"
+                )
+        return self

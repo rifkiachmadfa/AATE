@@ -55,6 +55,27 @@ min_depth_multiple = 5              # quote depth inside the band >= 5x referenc
 max_slippage_bps = 20               # vs best price, for a fill of reference_notional
 max_order_book_age_seconds = 10
 
+[features]
+# OPTIONAL section (M2a): indicator parameters. Every value is REQUIRED when present.
+# ALL VALUES ARE INITIAL HYPOTHESES (not optimized). Validate in backtest and paper trading.
+# Periods are in candles and apply to every timeframe (15m, 1h, 4h). They must fit
+# market_data.history_lookback_candles on all three (checked at startup); 500 candles is only
+# about 5 days on 15m but about 83 days on 4h.
+ema_fast_period = 20
+ema_slow_period = 50
+atr_period = 14
+adx_period = 14
+rsi_period = 14
+# Rolling VWAP over the last N hours of closed candles (no daily anchor).
+vwap_window_hours = 24
+volume_period = 20
+obv_period = 20
+swing_left = 3
+swing_right = 3
+volatility_percentile_lookback = 100
+# Extra warm-up for recursive indicators (EMA/ATR/RSI/ADX), in multiples of their period.
+warmup_multiple = 3
+
 [logging]
 level = "INFO"
 json_output = true
