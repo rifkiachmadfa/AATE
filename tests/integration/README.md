@@ -15,3 +15,8 @@ Needs a dedicated TAPI v2 key with View (+ Spot Trading); never enable withdrawa
         pytest -m integration tests/integration/test_exchange_indodax_private_live.py -v
 
 The config file must contain a `[private_exchange]` section (see `config/aate.example.toml`).
+
+Run the M1 market-data checks (candle sync into a temporary SQLite file, universe scan; public GET
+only). The config needs `[market_data]` and `[universe]` sections and real fee values:
+
+    AATE_CONFIG=config/aate.toml pytest -m integration tests/integration/test_marketdata_live.py -v

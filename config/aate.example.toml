@@ -35,6 +35,26 @@ recv_window_ms = 5000
 max_history_range_days = 7
 max_history_limit = 1000
 
+[market_data]
+# OPTIONAL section (M1): local SQLite candle history. Every value is REQUIRED when present.
+# The file is git-ignored (data/). Closed candles only are stored.
+history_db_path = "data/history.sqlite"
+# Cap per request; set to the current exchange limit or lower. Verify with `pytest -m integration`.
+max_candles_per_request = 500
+# Candles fetched on first sync; also the furthest back an interrupted sync resumes from.
+history_lookback_candles = 500
+
+[universe]
+# OPTIONAL section (M1): liquidity filters. Every value is REQUIRED when present.
+# ALL VALUES ARE INITIAL HYPOTHESES (not optimized). Validate in backtest and paper trading.
+min_volume_quote_24h = 1000000000   # IDR traded in the last 24h
+max_spread_bps = 25                 # 25 bp = 0.25% of mid price
+reference_notional = 300000         # IDR; hypothetical order size for depth/slippage checks
+depth_band_bps = 50                 # depth measured within +/-0.50% of mid
+min_depth_multiple = 5              # quote depth inside the band >= 5x reference_notional
+max_slippage_bps = 20               # vs best price, for a fill of reference_notional
+max_order_book_age_seconds = 10
+
 [logging]
 level = "INFO"
 json_output = true
