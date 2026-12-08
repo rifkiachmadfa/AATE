@@ -24,3 +24,6 @@ Implementation tracking (update only with evidence):
 | M8 Live pilot | Not started | |
 
 Do not infer implementation from specification. Record commit, test command, result and date when updating.
+
+## 2026-12-09 M4a/M4b
+src/aate/ml/{models,dataset,labels}.py; tests/unit/ml (12 tes). `pytest tests/unit/ml -q`: 12 passed; ruff+mypy src/aate/ml bersih. Data sintetis saja; belum ada dependensi ML.

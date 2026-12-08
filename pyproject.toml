@@ -15,6 +15,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+ml = [
+    "numpy>=1.26",
+    "scikit-learn>=1.4",
+]
 dev = [
     "pytest>=8.0",
     "respx>=0.21",
@@ -45,3 +49,7 @@ python_version = "3.11"
 strict = true
 mypy_path = "src"
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["sklearn.*"]
+ignore_missing_imports = true

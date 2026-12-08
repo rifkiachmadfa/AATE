@@ -11,7 +11,7 @@ Keputusan terkunci: adaptive selection, flexible target, AI/ML advisory awal. De
 | M1 Market data | Implemented; tes live lolos (owner); belum sign-off | 010 | SQLite candle store + universe filter fail-closed. Belum terkonfirmasi: cap candle riil, forming candle, grid 4h/1d. |
 | M2 Rule-based | M2a fitur, M2b regime, M2c Trend-Pullback implemented; belum sign-off | 011-013 | Ambang batas = hipotesis belum tuning; belum diuji pada data riil; exit masih MOCK; belum ada backtest. |
 | M3 Risk/execution | M3a-e implemented di balik `live_orders_enabled` (default off); belum sign-off | 014-018 | Belum dites ke exchange riil (signing POST, DELETE, `-2010`, `fullOrderId`). Tanpa mutation check; edge case tipis. |
-| M4 Early AI/ML | Belum diverifikasi | - | |
+| M4 Early AI/ML | M4a dataset + M4b triple-barrier label/split implemented; belum sign-off | - | Label = proxy ATR barrier (bukan exit M6), tanpa data riil, belum ada model (M4c+). Stop menang jika tie. |
 | M5 Adaptive framework | Belum diverifikasi | - | |
 | M6 Flexible exits | Belum diverifikasi | - | Exit target source, trailing/time exit. |
 | M7 Backtest/paper | Belum diverifikasi | - | Scheduler/orkestrasi, start-of-day equity & PnL. |
