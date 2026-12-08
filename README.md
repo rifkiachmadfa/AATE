@@ -16,11 +16,8 @@ AATE ditujukan untuk trading spot Indodax pada pasangan IDR, modal awal di bawah
 6. Paper trading dan validasi out-of-sample wajib sebelum live.
 
 ## Struktur
-- `PROJECT_INSTRUCTIONS.md`: instruksi ringkas untuk coding assistant.
-- `PROJECT_CONTEXT.md`: sumber kebenaran spesifikasi.
-- `CLAUDE.md`: entry point untuk Claude.
+- `CLAUDE.md`: entry point dan aturan kerja untuk Claude.
 - `ai/`: aturan kerja, arsitektur, strategi, AI/ML, keselamatan, testing, review.
-- `docs/`: roadmap, status, keputusan, dan spesifikasi v1.1.
-- `prompts/`: prompt untuk tugas implementasi dan review.
+- `docs/`: roadmap, status ringkas (`PROJECT_STATE.md`), arsip bukti (`STATE_LOG.md`), keputusan (`DECISIONS.md`), spesifikasi v1.1.
 
-Mulai dengan membaca `PROJECT_INSTRUCTIONS.md`, `PROJECT_CONTEXT.md`, lalu hanya file `ai/` yang relevan dengan tugas.
+Mulai dengan `CLAUDE.md`, lalu `docs/PROJECT_STATE.md` dan hanya file `ai/` yang relevan.

@@ -1,10 +1,10 @@
 # Workflow
 
-1. Understand: inspect current code, tests, state and relevant specifications.
-2. Plan: state scope, files, dependencies, risks and acceptance criteria.
-3. Implement: smallest coherent change; preserve module boundaries.
-4. Verify: run focused tests, then relevant regression tests.
-5. Review: inspect edge cases, failure modes, security and unintended scope.
-6. Report: summarize changes, commands/tests and outcomes; list known gaps.
+1. Plan: maks 5 baris (scope, file, kriteria selesai). Tanya hanya jika konflik dengan keputusan terkunci.
+2. Implement: perubahan terkecil yang koheren; jaga batas modul.
+3. Test: tes terarah untuk kode baru (lihat "Anggaran tes" di `CLAUDE.md`); suite penuh sekali di akhir.
+4. Patch: `git diff > aate_<milestone>.patch`; kirim file patch.
+5. Report: maks 10 baris: perubahan, perintah+hasil tes, gap/TODO.
 
-Never mark a milestone complete if tests were not run. If a test cannot run, say why and leave status incomplete. Do not silently change locked decisions.
+Review checklist (`REVIEW.md`) hanya sebelum sign-off milestone atau jika diminta, bukan di setiap tugas.
+Jangan menandai milestone selesai jika tes belum dijalankan; jika tidak bisa dijalankan, katakan alasannya. Jangan ubah keputusan terkunci secara diam-diam.
