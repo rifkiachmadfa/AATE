@@ -12,6 +12,7 @@ from aate.config.models import (
     LoggingConfig,
     MarketDataConfig,
     PrivateExchangeConfig,
+    RegimeConfig,
     UniverseConfig,
 )
 
@@ -26,6 +27,7 @@ __all__ = [
     "LoggingConfig",
     "MarketDataConfig",
     "PrivateExchangeConfig",
+    "RegimeConfig",
     "UniverseConfig",
     "load_config",
     "load_credentials",

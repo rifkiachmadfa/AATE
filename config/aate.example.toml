@@ -76,6 +76,22 @@ volatility_percentile_lookback = 100
 # Extra warm-up for recursive indicators (EMA/ATR/RSI/ADX), in multiples of their period.
 warmup_multiple = 3
 
+[regime]
+# OPTIONAL section (M2b): rule-based regime detector. Requires [features]. Every value is
+# REQUIRED when present. ALL VALUES ARE INITIAL HYPOTHESES (not optimized).
+# ABNORMAL triggers (newest closed 15m candle and the live order book):
+abnormal_volume_ratio = 5          # volume / mean of previous volume_period candles
+abnormal_jump_atr = 4              # newest true range / ATR before that candle
+abnormal_spread_bps = 100          # absolute spread ceiling
+abnormal_spread_multiple = 3       # spread / baseline spread (only if a baseline is supplied)
+max_spread_age_seconds = 10        # order book freshness tolerance (either direction)
+# HIGH_VOLATILITY (either condition on the 15m or the 1h snapshot):
+high_vol_percentile = 90
+high_vol_atr_pct = 0.02            # ATR / close as a fraction
+# Trend / range from ADX on 1h and 4h; between the two values the evidence is ambiguous.
+trend_adx_min = 25
+range_adx_max = 20
+
 [logging]
 level = "INFO"
 json_output = true

@@ -235,6 +235,38 @@ class FeaturesConfig(ConfigModel):
         )
 
 
+class RegimeConfig(ConfigModel):
+    """Thresholds of the rule-based regime detector (M2b).
+
+    ALL VALUES ARE INITIAL HYPOTHESES, not optimized; validate in backtest and paper trading.
+    Optional section as a whole; when present every value is REQUIRED and has no default
+    (ADR-006). Requires the ``[features]`` section (checked by ``AppConfig``).
+    """
+
+    # ABNORMAL triggers, evaluated on the newest closed 15m candle and the live order book.
+    abnormal_volume_ratio: PositiveDec  # 15m volume ratio at or above this is a spike
+    abnormal_jump_atr: PositiveDec  # newest 15m true range / ATR before it, at or above this
+    abnormal_spread_bps: BpsDec  # absolute spread ceiling
+    abnormal_spread_multiple: PositiveDec  # spread / caller-supplied baseline spread
+    max_spread_age_seconds: PositiveDec  # |decision time - order book fetch time| tolerance
+    # HIGH_VOLATILITY: either condition on the 15m or the 1h snapshot.
+    high_vol_percentile: Annotated[Decimal, BeforeValidator(to_decimal), Field(gt=0, le=100)]
+    high_vol_atr_pct: PositiveDec  # ATR / close as a fraction (0.02 = 2%)
+    # Trend / range from ADX on 1h and 4h. Between the two thresholds the evidence is ambiguous.
+    trend_adx_min: PositiveDec
+    range_adx_max: PositiveDec
+
+    @model_validator(mode="after")
+    def _check_relations(self) -> "RegimeConfig":
+        if self.range_adx_max >= self.trend_adx_min:
+            raise ValueError("range_adx_max must be smaller than trend_adx_min")
+        if self.abnormal_spread_multiple <= 1:
+            raise ValueError("abnormal_spread_multiple must be greater than 1")
+        if self.trend_adx_min > 100:
+            raise ValueError("trend_adx_min must be at most 100")
+        return self
+
+
 class LoggingConfig(ConfigModel):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     json_output: bool = True
@@ -248,6 +280,7 @@ class AppConfig(ConfigModel):
     market_data: MarketDataConfig | None = None
     universe: UniverseConfig | None = None
     features: FeaturesConfig | None = None
+    regime: RegimeConfig | None = None
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
 
     @field_validator("config_version")
@@ -259,6 +292,12 @@ class AppConfig(ConfigModel):
                 f"this build supports {SUPPORTED_CONFIG_VERSION}"
             )
         return value
+
+    @model_validator(mode="after")
+    def _regime_needs_features(self) -> "AppConfig":
+        if self.regime is not None and self.features is None:
+            raise ValueError("[regime] requires the [features] section")
+        return self
 
     @model_validator(mode="after")
     def _features_fit_history(self) -> "AppConfig":
