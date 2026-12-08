@@ -76,6 +76,60 @@ volatility_percentile_lookback = 100
 # Extra warm-up for recursive indicators (EMA/ATR/RSI/ADX), in multiples of their period.
 warmup_multiple = 3
 
+[regime]
+# OPTIONAL section (M2b): rule-based regime detector. Requires [features]. Every value is
+# REQUIRED when present. ALL VALUES ARE INITIAL HYPOTHESES (not optimized).
+# ABNORMAL triggers (newest closed 15m candle and the live order book):
+abnormal_volume_ratio = 5          # volume / mean of previous volume_period candles
+abnormal_jump_atr = 4              # newest true range / ATR before that candle
+abnormal_spread_bps = 100          # absolute spread ceiling
+abnormal_spread_multiple = 3       # spread / baseline spread (only if a baseline is supplied)
+max_spread_age_seconds = 10        # order book freshness tolerance (either direction)
+# HIGH_VOLATILITY (either condition on the 15m or the 1h snapshot):
+high_vol_percentile = 90
+high_vol_atr_pct = 0.02            # ATR / close as a fraction
+# Trend / range from ADX on 1h and 4h; between the two values the evidence is ambiguous.
+trend_adx_min = 25
+range_adx_max = 20
+
+[trend_pullback]
+# OPTIONAL section (M2c): Trend-Pullback long. Requires [features], [regime] and [reentry]. Every
+# value is REQUIRED when present. ALL VALUES ARE INITIAL HYPOTHESES (not optimized, not shown to
+# be profitable). Counts are 15m candles. Indicator periods are in [features]; the minimum ADX of
+# the 1h/4h trend is regime.trend_adx_min.
+impulse_lookback_candles = 48       # 12h: window searched for the impulse high
+pullback_max_candles = 16           # 4h: longest accepted pullback
+min_pullback_depth_atr = 1.0        # (impulse high - pullback low) / ATR
+max_pullback_depth_atr = 4.0
+value_zone_break_atr = 0.5          # no close further than this below the slow EMA
+max_extension_ema_atr = 1.0         # anti-FOMO: newest close above fast EMA
+max_extension_vwap_atr = 3.0        # anti-FOMO: newest close above rolling VWAP
+invalidation_buffer_atr = 0.5       # invalidation = pullback low - buffer
+setup_valid_candles = 2             # from the close of the confirmation candle
+
+[reentry]
+# OPTIONAL section (M2c): persistent re-entry lock. Every value is REQUIRED when present.
+# Separate SQLite file (never the candle history). A new or deleted file blocks all entries
+# until it is explicitly initialized. Cooldowns are HYPOTHESES, in 15m candles.
+state_db_path = "data/strategy_state.sqlite"
+stop_out_cooldown_candles = 8       # 2h
+abnormal_cooldown_candles = 8       # 2h
+
+[risk]
+# OPTIONAL section (M3a): Risk Engine limits. Every value is REQUIRED when present.
+# ALL VALUES ARE INITIAL HYPOTHESES (not optimized). Validate in backtest and paper trading.
+# Never loosen automatically based on model confidence.
+risk_per_trade_percent = 0.5        # of current equity, at the stop, net of costs
+max_open_risk_percent = 1.0         # aggregate across open positions and pending entries
+max_concurrent_positions = 2
+entries_soft_target = 3             # per day; above it the higher reward:risk below applies
+entries_hard_cap = 5                # per day; absolute
+daily_loss_limit_percent = 2.0      # of start-of-day equity; realized + unrealized, net of fees
+min_net_reward_risk = 1.5           # after estimated fees, spread and slippage
+min_net_reward_risk_above_soft = 2.0
+max_spread_bps = 25                 # ceiling on the quoted spread
+max_slippage_bps = 20               # ceiling on the caller's slippage estimates
+
 [logging]
 level = "INFO"
 json_output = true

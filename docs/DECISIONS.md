@@ -150,3 +150,34 @@ Known gaps:
 - Once an impulse high leaves the lookback window, a later lower high counts as a new pullback.
 - A pullback with expanding candle ranges can raise the 15m ATR percentile enough for M2b to label HIGH_VOLATILITY, which blocks the setup. How often this happens on real data is unmeasured.
 - All thresholds are untuned hypotheses. No backtest, no live data, no claim of profitability.
+
+## ADR-014 — Pure Risk Engine with explicit authorization (M3a)
+Decision: `aate.risk` adds `RiskEngine.assess(TradeProposal, PairRules, RiskContext)`, which returns a `RiskDecision`: one `ApprovedEntry` (a sized limit buy) or every rejection reason found. Default is rejection. `DailyLossBreaker` latches the daily loss stop.
+Reason: ADR-004 makes the Risk Engine the last, deterministic gate; ai/TRADING_SAFETY.md fixes the sizing and loss rules.
+Rules:
+- Inputs come from the caller; no network, no ML input exists. Limits live in the optional `[risk]` section (every value required, no default, all hypotheses; `AppConfig.risk`). Fees come from `[fees]`.
+- Gates (all reasons are reported): reconciliation not CLEAN, any unknown/unsent-outcome order, daily loss breaker, expired proposal, rules of another pair, pair already held (no averaging down), max concurrent positions, entries hard cap, spread and slippage ceilings.
+- Rounding is always against the trade: entry up to the tick, stop and target down, quantity down to the lot step. A rounded set that is not stop < entry < target is rejected.
+- Cost model (hypothesis): taker fee on entry and exit; entry slippage added to the entry; exit slippage plus half the spread subtracted from stop and target. Net R:R = net gain at target / net loss at stop, per unit.
+- Size = (equity x risk_per_trade) / net loss per unit, floored to the lot, then capped by available quote balance. It is NEVER enlarged to reach a minimum order: below `min_order_base`/`min_order_quote` the trade is rejected. Committed risk (open positions and pending entries) plus this trade must stay within `max_open_risk_percent`.
+- Above `entries_soft_target` entries today the stricter `min_net_reward_risk_above_soft` applies; at `entries_hard_cap` nothing passes.
+- `ApprovedEntry.authorization_id` is a hash of its content and validated on construction, so an edited approval cannot be built. It expires with the setup.
+Boundaries / known gaps:
+- The target is an INPUT. Setup (M2c) has none and the exit engine is M6, so until then a caller-supplied target is the only source; no target means no proposal.
+- The breaker is in memory: after a restart it is re-evaluated from the PnL the caller supplies. Start-of-day equity and the definition of the trading day (UTC date here) are the caller's.
+- The engine trusts the caller's `open_positions` risk figures, slippage estimates and `entries_today`; computing them from exchange state is M3c/M3d. Unrealized PnL must already be net of estimated exit costs.
+- Fee side is conservative (taker everywhere); the real maker/taker and the fee currency (Indodax charges in the received asset) are not modelled. Nothing here is validated by backtest.
+
+## ADR-015 — Order state machine and ledger (M3b)
+Decision: `aate.execution` adds an immutable `ManagedOrder` with a transition table (`OrderState`: CREATED, SUBMIT_SENT, OPEN, PARTIALLY_FILLED, FILLED, CANCEL_SENT, CANCELLED, REJECTED, UNKNOWN) and an in-memory `OrderLedger`. `new_entry_order` is the only constructor path from the trading flow and needs an unexpired `ApprovedEntry`.
+Reason: ai/TRADING_SAFETY.md: an API success is not a fill; a timeout is unknown, not a retry; no duplicate orders; actual fees from fills.
+Rules:
+- The client order id is derived from the approval (`aate-<authorization_id>`): same approval, same id. The ledger refuses a second order for one approval and any new order while another is active for the same pair and side.
+- FILLED requires recorded fills that add up to the full quantity. `apply_exchange_view` maps the exchange status only when recorded fills agree with it; otherwise the order becomes UNKNOWN (for example "filled" without fills).
+- Fills are merged by id: identical repeats are ignored, a changed fill or a total above the quantity raises. Fees are summed per currency from the fills.
+- A timeout is `mark_unknown`. An order that was ever sent (`may_submit` is false) is never submitted again; UNKNOWN resolves only through the exchange view or reconciliation. `ledger.unresolved()` feeds `RiskContext.unknown_order_count`.
+- Terminal states (FILLED, CANCELLED, REJECTED) are final. A cancel keeps its partial fills.
+Boundaries / known gaps:
+- No submission, cancellation or exchange call (M3c, M3e); no sell/exit orders yet (M3d); no position model.
+- The ledger is in memory. After a restart it is empty and the Reconciler (M0) treats every exchange order as unexpected, which blocks entries until acknowledged. Persistence belongs with M3c/M3d.
+- Not verified against Indodax: the client-order-id format and length limits, and that `Fill.order_id` equals the full order id (a mismatch is refused, fail closed).

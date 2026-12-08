@@ -115,6 +115,21 @@ state_db_path = "data/strategy_state.sqlite"
 stop_out_cooldown_candles = 8       # 2h
 abnormal_cooldown_candles = 8       # 2h
 
+[risk]
+# OPTIONAL section (M3a): Risk Engine limits. Every value is REQUIRED when present.
+# ALL VALUES ARE INITIAL HYPOTHESES (not optimized). Validate in backtest and paper trading.
+# Never loosen automatically based on model confidence.
+risk_per_trade_percent = 0.5        # of current equity, at the stop, net of costs
+max_open_risk_percent = 1.0         # aggregate across open positions and pending entries
+max_concurrent_positions = 2
+entries_soft_target = 3             # per day; above it the higher reward:risk below applies
+entries_hard_cap = 5                # per day; absolute
+daily_loss_limit_percent = 2.0      # of start-of-day equity; realized + unrealized, net of fees
+min_net_reward_risk = 1.5           # after estimated fees, spread and slippage
+min_net_reward_risk_above_soft = 2.0
+max_spread_bps = 25                 # ceiling on the quoted spread
+max_slippage_bps = 20               # ceiling on the caller's slippage estimates
+
 [logging]
 level = "INFO"
 json_output = true

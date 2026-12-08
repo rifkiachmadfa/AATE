@@ -29,6 +29,8 @@ SUPPORTED_CONFIG_VERSION = 1
 FEATURE_TIMEFRAMES: tuple[Timeframe, ...] = (Timeframe.M15, Timeframe.H1, Timeframe.H4)
 
 PercentDec = Annotated[Decimal, BeforeValidator(to_decimal), Field(ge=0, lt=100)]
+# Strictly positive percent, below 100 (risk limits).
+PositivePercentDec = Annotated[Decimal, BeforeValidator(to_decimal), Field(gt=0, lt=100)]
 # Basis points: 1 bp = 0.01%. Upper bound 10_000 bp = 100%.
 BpsDec = Annotated[Decimal, BeforeValidator(to_decimal), Field(gt=0, le=10_000)]
 
@@ -317,6 +319,35 @@ class ReentryConfig(ConfigModel):
     abnormal_cooldown_candles: int = Field(gt=0)
 
 
+class RiskConfig(ConfigModel):
+    """Risk Engine limits (M3a). Optional section; when present every value is REQUIRED (ADR-006).
+
+    ALL VALUES ARE INITIAL HYPOTHESES (not optimized). They may be tightened; nothing in the
+    system loosens them automatically.
+    """
+
+    risk_per_trade_percent: PositivePercentDec  # of current equity, at the stop, net of costs
+    max_open_risk_percent: PositivePercentDec  # aggregate across open positions and entries
+    max_concurrent_positions: int = Field(gt=0)
+    entries_soft_target: int = Field(gt=0)  # per day; above it a higher reward:risk is required
+    entries_hard_cap: int = Field(gt=0)  # per day; absolute
+    daily_loss_limit_percent: PositivePercentDec  # of start-of-day equity, net, realized+unrealized
+    min_net_reward_risk: PositiveDec
+    min_net_reward_risk_above_soft: PositiveDec
+    max_spread_bps: BpsDec
+    max_slippage_bps: BpsDec  # ceiling for the caller's entry/exit slippage estimates
+
+    @model_validator(mode="after")
+    def _check_relations(self) -> "RiskConfig":
+        if self.risk_per_trade_percent > self.max_open_risk_percent:
+            raise ValueError("risk_per_trade_percent must not exceed max_open_risk_percent")
+        if self.entries_soft_target > self.entries_hard_cap:
+            raise ValueError("entries_soft_target must not exceed entries_hard_cap")
+        if self.min_net_reward_risk_above_soft < self.min_net_reward_risk:
+            raise ValueError("min_net_reward_risk_above_soft must be >= min_net_reward_risk")
+        return self
+
+
 class LoggingConfig(ConfigModel):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     json_output: bool = True
@@ -333,6 +364,7 @@ class AppConfig(ConfigModel):
     regime: RegimeConfig | None = None
     trend_pullback: TrendPullbackConfig | None = None
     reentry: ReentryConfig | None = None
+    risk: RiskConfig | None = None
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
 
     @field_validator("config_version")
