@@ -13,6 +13,7 @@ from aate.domain.errors import (
     ExchangeRateLimitError,
     ExchangeTimeoutError,
     OrderNotFoundError,
+    OrderRejectedError,
     PermissionNotAllowedError,
 )
 from aate.domain.market import Pair, PairRules
@@ -50,6 +51,7 @@ __all__ = [
     "OrderBook",
     "OrderBookLevel",
     "OrderNotFoundError",
+    "OrderRejectedError",
     "OrderStatus",
     "OrderType",
     "OrdersSnapshot",

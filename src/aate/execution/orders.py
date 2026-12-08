@@ -10,6 +10,8 @@ Submission itself (M3c/M3e) is not here; there is no way to build an order witho
 ``ApprovedEntry`` from the Risk Engine.
 """
 
+import hashlib
+import re
 from collections import defaultdict
 from datetime import datetime
 from decimal import Decimal
@@ -38,6 +40,11 @@ class OrderState(StrEnum):
     REJECTED = "rejected"  # terminal; definitive rejection, never any fill
     UNKNOWN = "unknown"  # outcome unclear; blocks new entries until resolved
 
+
+# Indodax: client order id is alphanumeric plus "_" and "-", at most 36 characters.
+CLIENT_ORDER_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,36}")
+ENTRY_ID_PREFIX = "aate-"  # 5 + 31 hex characters of the authorization id = 36
+EXIT_ID_PREFIX = "aatx-"
 
 TERMINAL_STATES = frozenset({OrderState.FILLED, OrderState.CANCELLED, OrderState.REJECTED})
 
@@ -87,6 +94,8 @@ class ManagedOrder(DomainModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
+        if not CLIENT_ORDER_ID_RE.fullmatch(self.client_order_id):
+            raise ValueError("client order id must be 1-36 characters of A-Z a-z 0-9 _ -")
         ids = [f.fill_id for f in self.fills]
         if len(ids) != len(set(ids)):
             raise ValueError("duplicate fill id")
@@ -244,20 +253,50 @@ class ManagedOrder(DomainModel):
             raise InvalidOrderTransitionError(f"{self.client_order_id}: exchange id changed")
 
 
+def entry_client_order_id(approved: ApprovedEntry) -> str:
+    return f"{ENTRY_ID_PREFIX}{approved.authorization_id[:31]}"
+
+
 def new_entry_order(approved: ApprovedEntry, now: datetime) -> ManagedOrder:
     """Create the order intent for a Risk Engine approval. The client order id is derived from
     the approval, so the same approval always yields the same id (idempotent). Its format is not
-    verified against Indodax's client-order-id rules; confirm in M3e."""
+    verified live; the documented rule (alphanumeric, _ and -, max 36 characters) is enforced."""
     if now >= approved.expires_at:
         raise OrderNotAuthorizedError("the approval has expired")
     return ManagedOrder(
-        client_order_id=f"aate-{approved.authorization_id}",
+        client_order_id=entry_client_order_id(approved),
         authorization_id=approved.authorization_id,
         pair=approved.pair,
         side=approved.side,
         order_type=approved.order_type,
         price=approved.limit_price,
         quantity=approved.quantity,
+        created_at=now,
+        updated_at=now,
+    )
+
+
+def new_exit_order(
+    *,
+    position_id: str,
+    sequence: int,
+    pair: Pair,
+    price: Decimal,
+    quantity: Decimal,
+    now: datetime,
+) -> ManagedOrder:
+    """A limit SELL that closes (part of) a position. ``sequence`` numbers the attempts for one
+    position, so a retried exit gets a fresh id while the same attempt always gets the same one."""
+    authorization_id = f"exit:{position_id}:{sequence}"
+    digest = hashlib.sha256(authorization_id.encode()).hexdigest()[:31]
+    return ManagedOrder(
+        client_order_id=f"{EXIT_ID_PREFIX}{digest}",
+        authorization_id=authorization_id,
+        pair=pair,
+        side=Side.SELL,
+        order_type=OrderType.LIMIT,
+        price=price,
+        quantity=quantity,
         created_at=now,
         updated_at=now,
     )

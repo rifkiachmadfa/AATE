@@ -348,6 +348,23 @@ class RiskConfig(ConfigModel):
         return self
 
 
+class ExecutionConfig(ConfigModel):
+    """Execution Manager and Position Manager settings (M3c/M3d). Optional section; when present
+    every value is REQUIRED (ADR-006). ALL NUMERIC VALUES ARE HYPOTHESES.
+
+    ``live_orders_enabled`` is the master switch for sending real orders; the exchange client
+    refuses to send while it is false. Requires ``[private_exchange]``, ``[reentry]`` and
+    ``[risk]``.
+    """
+
+    live_orders_enabled: bool
+    state_db_path: str = Field(min_length=1)  # orders and positions; separate SQLite file
+    max_ask_drift_atr: NonNegDec  # live ask may exceed the setup's confirmation close by this
+    max_book_age_seconds: PositiveDec  # order book used for the pre-submit check
+    order_timeout_seconds: PositiveDec  # resting order older than this is cancelled
+    exit_price_buffer_bps: BpsDec  # exit limit sell is placed this far BELOW the best bid
+
+
 class LoggingConfig(ConfigModel):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     json_output: bool = True
@@ -365,6 +382,7 @@ class AppConfig(ConfigModel):
     trend_pullback: TrendPullbackConfig | None = None
     reentry: ReentryConfig | None = None
     risk: RiskConfig | None = None
+    execution: ExecutionConfig | None = None
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
 
     @field_validator("config_version")
@@ -435,4 +453,20 @@ class AppConfig(ConfigModel):
             Path(state).expanduser().resolve() == Path(history).expanduser().resolve()
         ):
             raise ValueError("reentry.state_db_path must differ from market_data.history_db_path")
+        return self
+
+    @model_validator(mode="after")
+    def _execution_needs_its_inputs(self) -> "AppConfig":
+        if self.execution is None:
+            return self
+        if self.private_exchange is None or self.reentry is None or self.risk is None:
+            raise ValueError("[execution] requires [private_exchange], [reentry] and [risk]")
+        mine = Path(self.execution.state_db_path).expanduser().resolve()
+        others = [self.reentry.state_db_path]
+        if self.market_data is not None:
+            others.append(self.market_data.history_db_path)
+        if self.execution.state_db_path != ":memory:" and any(
+            o != ":memory:" and Path(o).expanduser().resolve() == mine for o in others
+        ):
+            raise ValueError("execution.state_db_path must be its own file")
         return self

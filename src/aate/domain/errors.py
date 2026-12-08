@@ -56,3 +56,12 @@ class OrderNotFoundError(ExchangeError):
     This is NOT proof that the order does not exist: a freshly created order may not be visible
     yet. Callers must treat it as an unknown outcome, never as permission to resubmit.
     """
+
+
+class OrderRejectedError(ExchangeError):
+    """The exchange DEFINITIVELY refused an order request (invalid parameters or trading rules).
+
+    Only raised for codes where the documentation says the request was not accepted. Ambiguous
+    refusals (for example -2010, which also covers a duplicate client order id) are NOT mapped to
+    this error: the caller must treat them as an unknown outcome and reconcile.
+    """

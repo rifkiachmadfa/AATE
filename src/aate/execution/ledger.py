@@ -4,6 +4,8 @@ Persistence is NOT here (known gap, ADR-015): after a restart the ledger is empt
 Reconciler (M0) must treat every exchange order as unexpected until acknowledged.
 """
 
+from collections.abc import Iterable
+
 from aate.domain.errors import AateError
 from aate.domain.market import Pair
 from aate.execution.orders import (
@@ -38,6 +40,18 @@ class OrderLedger:
                     f"{other.client_order_id} is still active for {order.pair} {order.side.value}"
                 )
         self._orders[order.client_order_id] = order
+
+    def restore(self, orders: Iterable[ManagedOrder]) -> None:
+        """Reload persisted orders into an EMPTY ledger (restart recovery)."""
+        if self._orders:
+            raise DuplicateOrderError("restore is only allowed on an empty ledger")
+        for order in orders:
+            if order.client_order_id in self._orders:
+                raise DuplicateOrderError(f"duplicate persisted order {order.client_order_id}")
+            self._orders[order.client_order_id] = order
+
+    def all(self) -> tuple[ManagedOrder, ...]:
+        return tuple(self._orders.values())
 
     def update(self, order: ManagedOrder) -> None:
         """Store a new version of a registered order. Identity and terms cannot change."""

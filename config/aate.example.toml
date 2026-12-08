@@ -130,6 +130,17 @@ min_net_reward_risk_above_soft = 2.0
 max_spread_bps = 25                 # ceiling on the quoted spread
 max_slippage_bps = 20               # ceiling on the caller's slippage estimates
 
+[execution]
+# OPTIONAL section (M3c/M3d): Execution Manager and Position Manager. Requires [private_exchange],
+# [reentry] and [risk]. Every value is REQUIRED when present. Numeric values are HYPOTHESES.
+# live_orders_enabled is the master switch for REAL orders; keep false until the paper-trading gate.
+live_orders_enabled = false
+state_db_path = "data/execution_state.sqlite"   # orders + positions; its own SQLite file
+max_ask_drift_atr = 0.5             # live ask may exceed the setup's confirmation close by this
+max_book_age_seconds = 5            # order book used for the pre-submit check
+order_timeout_seconds = 120         # a resting order older than this is cancelled
+exit_price_buffer_bps = 30          # exit limit sell is placed this far below the best bid
+
 [logging]
 level = "INFO"
 json_output = true
