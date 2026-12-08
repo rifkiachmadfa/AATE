@@ -116,3 +116,12 @@ def test_split_rejects_bad_fractions_and_too_few_times() -> None:
             validation_fraction=Decimal("0.2"),
             embargo=timedelta(0),
         )
+
+
+def test_gap_through_stop_fills_at_open_not_at_stop() -> None:
+    candles = path((1005, 995), (1005, 995), (1005, 995), (1005, 995))
+    candles[1] = make_candle(T0 + STEP, o=960, h=965, low=950, c=955)  # opens below stop 990
+    lb = label_one(T0, ATR, candles, cfg())
+    assert lb is not None and lb.outcome is BarrierOutcome.STOP
+    assert lb.exit_price < Decimal(960)  # open less adverse cost, never the 990 stop
+    assert lb.net_r_multiple < -1

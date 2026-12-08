@@ -57,7 +57,7 @@ class EvalReport:
     @property
     def adoptable(self) -> bool:
         """Necessary, NOT sufficient: still needs walk-forward + paper gates."""
-        return self.beats_prior and self.beats_rule is not False
+        return self.beats_prior and self.beats_rule is True
 
 
 def _logit(p: NDArray[np.float64]) -> NDArray[np.float64]:

@@ -115,3 +115,9 @@ def test_regime_model_and_combine_cannot_upgrade():
     assert m.predict({"a": 1e6, "b": 0.0}, NOW).status is ModelStatus.OOD
     with pytest.raises(ValueError):
         train_regime_model("r", NAMES, x, [Regime.ABNORMAL] * 600, T0)
+
+
+def test_model_without_rule_baseline_is_not_adoptable():
+    x, y = _data()
+    _, rep = train_binary_model("e", "v1", NAMES, x, y, T0)
+    assert rep.beats_prior and rep.beats_rule is None and not rep.adoptable

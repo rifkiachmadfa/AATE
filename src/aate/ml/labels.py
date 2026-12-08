@@ -5,6 +5,7 @@ Conventions (pessimistic, no look-ahead):
   ``t``, worsened by half-spread plus slippage. ATR comes from features as of ``t``.
 - Stop = reference - stop_mult*ATR, target = reference + target_mult*ATR (reference = open).
 - If one candle touches both barriers, the STOP is assumed first.
+- A candle opening below the stop (gap) fills the stop at that open, not at the stop price.
 - Timeout exits at the close of the last holding candle.
 - Fees on both legs, spread and slippage are applied; labels are net.
 - Future candles missing, non-contiguous, or ATR unusable -> sample is NOT labeled (counted).
@@ -61,7 +62,7 @@ def label_one(
     held = len(path)
     for i, c in enumerate(path):
         if c.low <= stop:  # stop wins ties
-            outcome, raw_exit, held = BarrierOutcome.STOP, stop, i + 1
+            outcome, raw_exit, held = BarrierOutcome.STOP, min(stop, c.open), i + 1
             break
         if c.high >= target:
             outcome, raw_exit, held = BarrierOutcome.TARGET, target, i + 1

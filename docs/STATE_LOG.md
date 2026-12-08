@@ -27,3 +27,6 @@ Do not infer implementation from specification. Record commit, test command, res
 
 ## 2026-12-09 M4a/M4b
 src/aate/ml/{models,dataset,labels}.py; tests/unit/ml (12 tes). `pytest tests/unit/ml -q`: 12 passed; ruff+mypy src/aate/ml bersih. Data sintetis saja; belum ada dependensi ML.
+
+## 2026-12-09 M4 review + fix
+Base 379f940 (berisi juga M4c-e: baseline.py, contracts.py, profile.py, regime_model.py). Fix: label stop pada gap-down terisi di open; `EvalReport.adoptable` wajib `beats_rule is True`. 2 tes baru gagal sebelum fix, lolos sesudahnya. `pytest`: 1176 passed, 16 deselected. Data sintetis saja.
