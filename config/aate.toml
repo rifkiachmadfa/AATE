@@ -1,0 +1,25 @@
+# AATE configuration example. Copy to config/aate.toml and edit.
+# Do NOT put API keys or secrets in this file; use environment variables (see .env.example).
+# Unknown keys are rejected, so a stray secret here makes startup fail.
+
+config_version = 1
+
+[exchange]
+base_url = "https://indodax.com"
+timeout_seconds = 10
+# Value taken from the public API documentation at time of writing; verify against current official docs.
+public_rate_limit_per_minute = 180
+# Quotes whose exchange timestamp differs from local UTC by more than this are rejected as stale.
+# Initial hypothesis, not optimized; validate in paper trading.
+max_quote_age_seconds = 15
+
+[fees]
+# REQUIRED. Replace with the current Indodax fee schedule that applies to your account.
+# Percent units: 0.30 means 0.30%. There are intentionally no defaults.
+# Leaving CHANGE_ME makes startup fail.
+maker_fee_percent = "CHANGE_ME"
+taker_fee_percent = "CHANGE_ME"
+
+[logging]
+level = "INFO"
+json_output = true

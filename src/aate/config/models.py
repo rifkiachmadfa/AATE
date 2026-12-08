@@ -25,6 +25,8 @@ class ExchangeConfig(ConfigModel):
     base_url: HttpUrl
     timeout_seconds: PositiveDec
     public_rate_limit_per_minute: int = Field(gt=0)
+    # Maximum tolerated |local UTC now - exchange quote timestamp|. Required; no default.
+    max_quote_age_seconds: PositiveDec
 
     @field_validator("base_url")
     @classmethod

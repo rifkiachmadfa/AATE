@@ -9,6 +9,9 @@ base_url = "https://indodax.com"
 timeout_seconds = 10
 # Value taken from the public API documentation at time of writing; verify against current official docs.
 public_rate_limit_per_minute = 180
+# Quotes whose exchange timestamp differs from local UTC by more than this are rejected as stale.
+# Initial hypothesis, not optimized; validate in paper trading.
+max_quote_age_seconds = 15
 
 [fees]
 # REQUIRED. Replace with the current Indodax fee schedule that applies to your account.

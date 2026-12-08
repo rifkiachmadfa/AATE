@@ -10,9 +10,14 @@ from aate.logging.context import get_correlation_id
 from aate.logging.redaction import Redactor
 
 _HANDLER_MARK = "_aate_handler"
-_STANDARD_ATTRS = frozenset(
-    logging.LogRecord("", 0, "", 0, "", (), None).__dict__
-) | {"message", "asctime", "taskName"}
+# Third-party HTTP libraries log full request URLs (and, at DEBUG, headers) at INFO/DEBUG.
+# They live outside the 'aate' namespace, so they are capped explicitly.
+_NOISY_LOGGERS = ("httpx", "httpcore")
+_STANDARD_ATTRS = frozenset(logging.LogRecord("", 0, "", 0, "", (), None).__dict__) | {
+    "message",
+    "asctime",
+    "taskName",
+}
 
 
 def _message(record: logging.LogRecord) -> str:
@@ -92,7 +97,16 @@ def configure_logging(
     new_handler.setFormatter(JsonFormatter(active) if json_output else TextFormatter(active))
     setattr(new_handler, _HANDLER_MARK, True)
     logger.addHandler(new_handler)
+    _cap_http_library_loggers()
     return active
+
+
+def _cap_http_library_loggers() -> None:
+    """Keep httpx/httpcore at WARNING or higher so URLs and headers never reach the logs."""
+    for name in _NOISY_LOGGERS:
+        lib = logging.getLogger(name)
+        if lib.level == logging.NOTSET or lib.level < logging.WARNING:
+            lib.setLevel(logging.WARNING)
 
 
 def get_logger(name: str) -> logging.Logger:

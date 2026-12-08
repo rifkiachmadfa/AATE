@@ -33,3 +33,15 @@ Constraints:
 - `base_url` must use https.
 - Log output redacts sensitive keys and any registered secret value.
 - The example file ships fee placeholders (`CHANGE_ME`) that fail validation until replaced.
+
+## ADR-007 — Synchronous HTTP client for exchange adapters (M0)
+Decision: the Indodax adapter uses synchronous `httpx.Client`; `MarketDataSource` is a synchronous `Protocol`.
+Reason: M0 is REST-only with no WebSocket; a synchronous client is simpler to reason about and to test deterministically (injected clock, sleeper and wall clock; respx mocks). The Protocol is small, so a later async variant (M3/M7, if concurrency is needed) is a contained change.
+Constraints:
+- Every request passes the configurable sliding-window rate limiter; the limit comes from `ExchangeConfig.public_rate_limit_per_minute`, never from code.
+- Only idempotent GET is retried (bounded, exponential backoff). HTTP 429 is never retried. Timeouts and connection failures map to `ExchangeTimeoutError` (outcome unknown).
+- Redirects are not followed; error messages carry only the endpoint path.
+- `max_quote_age_seconds` is a required config value (no default); quotes outside it are rejected as stale.
+- Bulk responses (pairs, all tickers, summaries, price increments) drop bad records into `rejected` with a reason; a pair absent from a snapshot must be treated as not tradable.
+- Zero-volume candles are rejected by default (validator option `allow_zero_volume`).
+Revisit: when an async consumer or WebSocket feed is introduced.

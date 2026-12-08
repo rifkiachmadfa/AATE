@@ -16,6 +16,7 @@ config_version = 1
 base_url = "https://exchange.test"
 timeout_seconds = 10
 public_rate_limit_per_minute = 100
+max_quote_age_seconds = 20
 
 [fees]
 maker_fee_percent = 0.25
@@ -68,7 +69,9 @@ def test_missing_fee_aborts_startup(tmp_path: Path, missing: str) -> None:
         load_config(_write(tmp_path, text))
 
 
-@pytest.mark.parametrize("key", ["base_url", "timeout_seconds", "public_rate_limit_per_minute"])
+@pytest.mark.parametrize(
+    "key", ["base_url", "timeout_seconds", "public_rate_limit_per_minute", "max_quote_age_seconds"]
+)
 def test_exchange_values_have_no_defaults(tmp_path: Path, key: str) -> None:
     text = "\n".join(line for line in VALID.splitlines() if not line.startswith(key))
     with pytest.raises(ConfigError, match=key):
@@ -100,6 +103,13 @@ def test_rate_limit_must_be_positive(tmp_path: Path, bad: str) -> None:
         "public_rate_limit_per_minute = 100", f"public_rate_limit_per_minute = {bad}"
     )
     with pytest.raises(ConfigError):
+        load_config(_write(tmp_path, text))
+
+
+@pytest.mark.parametrize("bad", ["0", "-5", '"abc"'])
+def test_max_quote_age_must_be_positive_decimal(tmp_path: Path, bad: str) -> None:
+    text = VALID.replace("max_quote_age_seconds = 20", f"max_quote_age_seconds = {bad}")
+    with pytest.raises(ConfigError, match="max_quote_age_seconds"):
         load_config(_write(tmp_path, text))
 
 

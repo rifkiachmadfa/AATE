@@ -14,11 +14,25 @@ from aate.domain.errors import (
     PermissionNotAllowedError,
 )
 from aate.domain.market import Pair, PairRules
+from aate.domain.marketdata import (
+    Candle,
+    OrderBook,
+    OrderBookLevel,
+    PairInfo,
+    PairsSnapshot,
+    PublicTrade,
+    Rejection,
+    Summaries,
+    Ticker,
+    TickersSnapshot,
+    Timeframe,
+)
 from aate.domain.orders import Fill, Order
 
 __all__ = [
     "AateError",
     "Balance",
+    "Candle",
     "ConfigError",
     "DataValidationError",
     "ExchangeAuthError",
@@ -28,11 +42,21 @@ __all__ = [
     "ExchangeTimeoutError",
     "Fill",
     "Order",
+    "OrderBook",
+    "OrderBookLevel",
     "OrderStatus",
     "OrderType",
     "Pair",
+    "PairInfo",
     "PairRules",
+    "PairsSnapshot",
     "PermissionNotAllowedError",
+    "PublicTrade",
+    "Rejection",
     "Side",
+    "Summaries",
+    "Ticker",
+    "TickersSnapshot",
     "TimeInForce",
+    "Timeframe",
 ]

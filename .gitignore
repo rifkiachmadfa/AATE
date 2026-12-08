@@ -26,3 +26,6 @@ logs/
 data/
 *.sqlite
 *.db
+
+# Generated patches
+*.patch
