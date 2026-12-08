@@ -80,7 +80,7 @@ def train_regime_model(
 ) -> tuple[RegimeModel, float, float]:
     """Train on the chronological train segment (rows in time order). Returns
     (model, test_accuracy, majority_class_test_accuracy). Raises ValueError on bad data."""
-    from aate.ml.baseline import dataset_hash
+    from aate.ml.baseline import matrix_hash
 
     cfg = cfg or SplitConfig()
     if len(labels) != len(x) or x.ndim != 2 or x.shape[1] != len(names):
@@ -99,7 +99,7 @@ def train_regime_model(
     maj = vals[np.argmax(counts)]
     base = float((y[te] == maj).mean())
     codes = np.array([ML_REGIMES.index(lb) for lb in labels], dtype=np.float64)
-    h = dataset_hash(names, x, codes)
+    h = matrix_hash(names, x, codes)
     m = RegimeModel(
         version, names, trained_at, h, FeatureProfile.fit(names, x[tr]), mean, std, clf, classes
     )

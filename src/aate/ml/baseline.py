@@ -24,9 +24,16 @@ _EPS = 1e-6
 class SplitConfig:
     train_frac: float = 0.6
     calib_frac: float = 0.2  # remainder is the untouched test segment
-    embargo_rows: int = 5  # >= label horizon in rows
+    embargo_rows: int = 5  # must be >= label_horizon_rows (enforced)
+    label_horizon_rows: int = 1  # set to LabelConfig.max_holding_candles when labels overlap
     min_rows_per_class: int = 10
     top_quantile: float = 0.3
+
+    def __post_init__(self) -> None:
+        if self.label_horizon_rows < 1:
+            raise ValueError("label_horizon_rows must be >= 1")
+        if self.embargo_rows < self.label_horizon_rows:
+            raise ValueError("embargo_rows must be >= label_horizon_rows (label leakage)")
 
 
 def chrono_split(n: int, cfg: SplitConfig) -> tuple[slice, slice, slice]:
@@ -120,7 +127,7 @@ class BinaryModel:
         return Advice(ModelStatus.OK, min(max(p, 0.0), 1.0), self.version)
 
 
-def dataset_hash(names: tuple[str, ...], x: F64, y: NDArray[np.float64]) -> str:
+def matrix_hash(names: tuple[str, ...], x: F64, y: NDArray[np.float64]) -> str:
     h = hashlib.sha256()
     h.update("|".join(names).encode())
     h.update(np.ascontiguousarray(x).tobytes())
@@ -145,58 +152,91 @@ def train_binary_model(
     rule_score: NDArray[np.float64] | None = None,
     c: float = 1.0,
 ) -> tuple[BinaryModel, EvalReport]:
-    """Rows MUST be in chronological order. Raises ValueError on bad/insufficient data."""
+    """Row-based split (embargo in rows). Rows MUST be in chronological order."""
     cfg = cfg or SplitConfig()
     if x.ndim != 2 or x.shape[1] != len(names) or len(x) != len(y):
         raise ValueError("shape mismatch")
-    if not (np.all(np.isfinite(x)) and set(np.unique(y)) <= {0.0, 1.0}):
-        raise ValueError("non-finite features or non-binary labels")
     if rule_score is not None and len(rule_score) != len(y):
         raise ValueError("rule_score length mismatch")
     tr, ca, te = chrono_split(len(y), cfg)
-    k = cfg.min_rows_per_class
-    for seg, sl in (("train", tr), ("calib", ca), ("test", te)):
-        _need_both(y[sl], seg, k)
-    mean = x[tr].mean(axis=0)
-    std = np.maximum(x[tr].std(axis=0), 1e-12)
-    clf = LogisticRegression(C=c, max_iter=1000).fit((x[tr] - mean) / std, y[tr])
-    raw_c = clf.predict_proba((x[ca] - mean) / std)[:, 1]
-    platt = LogisticRegression(C=1e6, max_iter=1000).fit(_logit(raw_c).reshape(-1, 1), y[ca])
+    return fit_binary_segments(
+        name,
+        version,
+        names,
+        (x[tr], y[tr]),
+        (x[ca], y[ca]),
+        (x[te], y[te]),
+        trained_at,
+        cfg,
+        None if rule_score is None else rule_score[te],
+        c,
+        matrix_hash(names, x, y),
+    )
+
+
+def fit_binary_segments(
+    name: str,
+    version: str,
+    names: tuple[str, ...],
+    train: tuple[F64, NDArray[np.float64]],
+    calib: tuple[F64, NDArray[np.float64]],
+    test: tuple[F64, NDArray[np.float64]],
+    trained_at: datetime,
+    cfg: SplitConfig | None = None,
+    rule_score_test: NDArray[np.float64] | None = None,
+    c: float = 1.0,
+    data_hash: str = "",
+) -> tuple[BinaryModel, EvalReport]:
+    """Fit on already separated, purged segments (train < calib < test in time)."""
+    cfg = cfg or SplitConfig()
+    (xtr, ytr), (xca, yca), (xte, yte) = train, calib, test
+    for seg, (xs, ys) in (("train", train), ("calib", calib), ("test", test)):
+        if xs.ndim != 2 or xs.shape[1] != len(names) or len(xs) != len(ys):
+            raise ValueError(f"{seg}: shape mismatch")
+        if not np.all(np.isfinite(xs)) or not set(np.unique(ys)) <= {0.0, 1.0}:
+            raise ValueError(f"{seg}: non-finite features or non-binary labels")
+        _need_both(ys, seg, cfg.min_rows_per_class)
+    if rule_score_test is not None and len(rule_score_test) != len(yte):
+        raise ValueError("rule_score length mismatch")
+    mean = xtr.mean(axis=0)
+    std = np.maximum(xtr.std(axis=0), 1e-12)
+    clf = LogisticRegression(C=c, max_iter=1000).fit((xtr - mean) / std, ytr)
+    raw_c = clf.predict_proba((xca - mean) / std)[:, 1]
+    platt = LogisticRegression(C=1e6, max_iter=1000).fit(_logit(raw_c).reshape(-1, 1), yca)
     model = BinaryModel(
         name,
         version,
         names,
         trained_at,
-        (0, tr.stop),
-        dataset_hash(names, x, y),
-        FeatureProfile.fit(names, x[tr]),
+        (0, len(ytr)),
+        data_hash,
+        FeatureProfile.fit(names, xtr),
         mean,
         std,
         clf,
         platt,
     )
-    yt = y[te]
-    p = model.calibrated(x[te])
-    raw_t = model._raw(x[te])
-    prior = float(y[tr].mean())
-    b_model = float(brier_score_loss(yt, p))
-    b_prior = float(brier_score_loss(yt, np.full_like(yt, prior)))
-    auc_m = float(roc_auc_score(yt, p))
+    p = model.calibrated(xte)
+    raw_t = model._raw(xte)
+    prior = float(ytr.mean())
+    b_model = float(brier_score_loss(yte, p))
+    b_prior = float(brier_score_loss(yte, np.full_like(yte, prior)))
+    auc_m = float(roc_auc_score(yte, p))
     auc_r = top_r = None
-    if rule_score is not None:
-        auc_r = float(roc_auc_score(yt, rule_score[te]))
-        top_r = _top_precision(yt, rule_score[te], cfg.top_quantile)
-    top_m = _top_precision(yt, p, cfg.top_quantile)
+    if rule_score_test is not None:
+        auc_r = float(roc_auc_score(yte, rule_score_test))
+        top_r = _top_precision(yte, rule_score_test, cfg.top_quantile)
+    top_m = _top_precision(yte, p, cfg.top_quantile)
     rep = EvalReport(
-        len(y[tr]),
-        len(y[ca]),
-        len(yt),
-        float(yt.mean()),
+        len(ytr),
+        len(yca),
+        len(yte),
+        float(yte.mean()),
         b_model,
-        float(brier_score_loss(yt, raw_t)),
+        float(brier_score_loss(yte, raw_t)),
         b_prior,
-        float(log_loss(yt, np.clip(p, _EPS, 1 - _EPS), labels=[0, 1])),
-        ece(yt, p),
+        float(log_loss(yte, np.clip(p, _EPS, 1 - _EPS), labels=[0, 1])),
+        ece(yte, p),
         auc_m,
         auc_r,
         top_m,

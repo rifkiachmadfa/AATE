@@ -30,3 +30,6 @@ src/aate/ml/{models,dataset,labels}.py; tests/unit/ml (12 tes). `pytest tests/un
 
 ## 2026-12-09 M4 review + fix
 Base 379f940 (berisi juga M4c-e: baseline.py, contracts.py, profile.py, regime_model.py). Fix: label stop pada gap-down terisi di open; `EvalReport.adoptable` wajib `beats_rule is True`. 2 tes baru gagal sebelum fix, lolos sesudahnya. `pytest`: 1176 passed, 16 deselected. Data sintetis saja.
+
+## 2026-12-09 M4 review #2
+Base 351bd93. Fix: `SplitConfig` menolak `embargo_rows < label_horizon_rows` (kebocoran label train->calib); `baseline.dataset_hash` -> `matrix_hash` (nama bentrok dengan `ml.dataset.dataset_hash`). +1 tes. `pytest` penuh hijau, ruff+mypy bersih.

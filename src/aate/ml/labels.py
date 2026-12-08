@@ -11,6 +11,7 @@ Conventions (pessimistic, no look-ahead):
 - Future candles missing, non-contiguous, or ATR unusable -> sample is NOT labeled (counted).
 """
 
+from bisect import bisect_left
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -92,6 +93,7 @@ def label_dataset(
 ) -> tuple[tuple[LabeledSample, ...], dict[str, int]]:
     """Label every row of a single-pair dataset. Returns (samples, unlabeled-reason counts)."""
     by_open = sorted(candles_15m, key=lambda c: c.open_time)
+    opens = [c.open_time for c in by_open]
     samples: list[LabeledSample] = []
     unlabeled: dict[str, int] = {}
     for row in dataset.rows:
@@ -100,7 +102,7 @@ def label_dataset(
         except DataValidationError:
             unlabeled["atr_unavailable"] = unlabeled.get("atr_unavailable", 0) + 1
             continue
-        future = [c for c in by_open if c.open_time >= row.decision_time]
+        future = by_open[bisect_left(opens, row.decision_time) :][: cfg.max_holding_candles]
         label = label_one(row.decision_time, atr, future, cfg) if atr is not None else None
         if label is None:
             unlabeled["not_labelable"] = unlabeled.get("not_labelable", 0) + 1

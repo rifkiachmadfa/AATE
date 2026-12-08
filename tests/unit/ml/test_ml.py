@@ -121,3 +121,9 @@ def test_model_without_rule_baseline_is_not_adoptable():
     x, y = _data()
     _, rep = train_binary_model("e", "v1", NAMES, x, y, T0)
     assert rep.beats_prior and rep.beats_rule is None and not rep.adoptable
+
+
+def test_embargo_shorter_than_label_horizon_is_rejected():
+    with pytest.raises(ValueError, match="label leakage"):
+        SplitConfig(embargo_rows=5, label_horizon_rows=16)
+    assert SplitConfig(embargo_rows=16, label_horizon_rows=16).embargo_rows == 16

@@ -12,6 +12,7 @@ from aate.ml.models import (
     LabelConfig,
     LabeledSample,
 )
+from aate.ml.training import Target, TrainingReport, row_dict, train_from_samples
 
 __all__ = [
     "BarrierLabel",
@@ -22,11 +23,15 @@ __all__ = [
     "FeatureSchema",
     "LabelConfig",
     "LabeledSample",
+    "Target",
+    "TrainingReport",
     "build_dataset",
     "build_schema",
     "chronological_split",
     "dataset_hash",
     "label_dataset",
     "label_one",
+    "row_dict",
     "schema_hash",
+    "train_from_samples",
 ]

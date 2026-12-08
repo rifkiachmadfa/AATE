@@ -221,3 +221,12 @@ Rules:
 Not verified (needs a live key and a tiny real order; no such test was run): that the exchange accepts the signature over the body for POST and over the query string for DELETE exactly as implemented; that `DELETE` takes its parameters in the query string; that `fullOrderId` equals `Order.order_id` returned by `/api/v2/order`; the real behaviour of `-2010` for a duplicate client order id; whether quantity precision rejections (`-1130`) match the pair rules we round with; the per-pair 20/s and 30/s limits are only covered by the generic per-minute limiter. A tiny live check belongs to M7/M8 gating, not to this milestone.
 
 Live check (opt-in, NOT yet run): `tests/integration/test_exchange_indodax_trade_live.py` places one tiny BUY at half the best bid, looks it up by client id, probes a duplicate client order id, and always cancels. It needs `AATE_LIVE_ORDER_TEST=I_UNDERSTAND_THIS_PLACES_A_REAL_ORDER` and is capped by `AATE_LIVE_ORDER_MAX_IDR` (default 50000). Record its result here when run.
+
+## ADR-019 — ML training pipeline and purged split (M4f)
+Decision: `aate.ml.training.train_from_samples` joins M4a (dataset), M4b (triple-barrier labels) and M4c (Logistic + Platt) with ONE split mechanism, `chronological_split` (time based, purge by label end time, embargo). Row-based `chrono_split` remains only for the standalone `train_binary_model` and the regime model.
+Rules:
+- Targets: `p_target_before_stop` (label = target barrier first) and `entry_quality_score` (label = net return after costs > 0). Labels are proxy ATR barriers, not the M6 exit engine.
+- Rows with any missing feature are dropped and counted, never imputed; inference uses `row_dict`, which returns None for a missing feature (no ML contribution, rules stay in force).
+- `SplitConfig` rejects `embargo_rows < label_horizon_rows` (label leakage). Hash of the trained matrix is stored in the model and report with the schema hash.
+- `EvalReport.adoptable` needs a supplied rule score that the model beats on the untouched test segment; necessary, not sufficient (walk-forward and paper gates remain).
+Not done: no real data run, no walk-forward, no hyper-parameter search, no wiring into Selector/Risk (M5); regime model still uses row-based split; anomaly model has no out-of-sample evaluation.
