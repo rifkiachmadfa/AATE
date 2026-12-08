@@ -1,0 +1,186 @@
+diff --git a/.env.example b/.env.example
+new file mode 100644
+index 0000000..02bf360
+--- /dev/null
++++ b/.env.example
+@@ -0,0 +1,4 @@
++# Copy to .env (git-ignored) and fill in locally. Never commit real values.
++# API key permissions: View only for M0. Never enable Withdraw.
++AATE_INDODAX_API_KEY=
++AATE_INDODAX_API_SECRET=
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000..bf9fe10
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,28 @@
++# Secrets - never commit
++.env
++.env.*
++!.env.example
++*.key
++*.pem
++
++# Python
++__pycache__/
++*.py[cod]
++*.egg-info/
++build/
++dist/
++.venv/
++venv/
++
++# Tooling caches
++.pytest_cache/
++.mypy_cache/
++.ruff_cache/
++.coverage
++htmlcov/
++
++# Runtime artifacts
++logs/
++data/
++*.sqlite
++*.db
+diff --git a/pyproject.toml b/pyproject.toml
+new file mode 100644
+index 0000000..2c4b84f
+--- /dev/null
++++ b/pyproject.toml
+@@ -0,0 +1,46 @@
++[build-system]
++requires = ["setuptools>=68"]
++build-backend = "setuptools.build_meta"
++
++[project]
++name = "aate"
++version = "0.0.1"
++description = "AATE - Adaptive Autonomous Trading Engine (Indodax spot, IDR pairs)"
++readme = "README.md"
++requires-python = ">=3.11"
++dependencies = [
++    "httpx>=0.27",
++    "pydantic>=2.7",
++    "pydantic-settings>=2.3",
++]
++
++[project.optional-dependencies]
++dev = [
++    "pytest>=8.0",
++    "respx>=0.21",
++    "ruff>=0.5",
++    "mypy>=1.10",
++]
++
++[tool.setuptools.packages.find]
++where = ["src"]
++
++[tool.pytest.ini_options]
++testpaths = ["tests"]
++addopts = "-ra --strict-markers"
++markers = [
++    "integration: tests that touch a real network endpoint (opt-in, deselected by default)",
++]
++
++[tool.ruff]
++line-length = 100
++target-version = "py311"
++src = ["src", "tests"]
++
++[tool.ruff.lint]
++select = ["E", "F", "I", "UP", "B"]
++
++[tool.mypy]
++python_version = "3.11"
++strict = true
++mypy_path = "src"
+diff --git a/src/aate/__init__.py b/src/aate/__init__.py
+new file mode 100644
+index 0000000..f08cd33
+--- /dev/null
++++ b/src/aate/__init__.py
+@@ -0,0 +1,3 @@
++"""AATE - Adaptive Autonomous Trading Engine."""
++
++__version__ = "0.0.1"
+diff --git a/src/aate/config/__init__.py b/src/aate/config/__init__.py
+new file mode 100644
+index 0000000..5b0de59
+--- /dev/null
++++ b/src/aate/config/__init__.py
+@@ -0,0 +1 @@
++"""Typed, validated, versioned configuration. Secrets come from the environment only."""
+diff --git a/src/aate/domain/__init__.py b/src/aate/domain/__init__.py
+new file mode 100644
+index 0000000..9e9807a
+--- /dev/null
++++ b/src/aate/domain/__init__.py
+@@ -0,0 +1 @@
++"""Domain models (Decimal-based). No network or exchange-specific code here."""
+diff --git a/src/aate/exchange/__init__.py b/src/aate/exchange/__init__.py
+new file mode 100644
+index 0000000..5de7005
+--- /dev/null
++++ b/src/aate/exchange/__init__.py
+@@ -0,0 +1 @@
++"""Exchange adapter interfaces. Exchange-specific implementations live in subpackages."""
+diff --git a/src/aate/exchange/indodax/__init__.py b/src/aate/exchange/indodax/__init__.py
+new file mode 100644
+index 0000000..18f85f2
+--- /dev/null
++++ b/src/aate/exchange/indodax/__init__.py
+@@ -0,0 +1 @@
++"""Indodax adapter: public market data and read-only private endpoints (M0)."""
+diff --git a/src/aate/logging/__init__.py b/src/aate/logging/__init__.py
+new file mode 100644
+index 0000000..a0e4e9f
+--- /dev/null
++++ b/src/aate/logging/__init__.py
+@@ -0,0 +1 @@
++"""Structured logging with correlation IDs and credential redaction."""
+diff --git a/src/aate/reconciliation/__init__.py b/src/aate/reconciliation/__init__.py
+new file mode 100644
+index 0000000..f8e468e
+--- /dev/null
++++ b/src/aate/reconciliation/__init__.py
+@@ -0,0 +1 @@
++"""Read-only reconciliation of balances, open orders and fills against local state."""
+diff --git a/tests/integration/README.md b/tests/integration/README.md
+new file mode 100644
+index 0000000..ded6831
+--- /dev/null
++++ b/tests/integration/README.md
+@@ -0,0 +1,4 @@
++# Integration tests
++
++Tests here may touch real network endpoints and are opt-in. Mark them with
++`@pytest.mark.integration`. Unit tests under `tests/unit/` must never use the network.
+diff --git a/tests/unit/test_package.py b/tests/unit/test_package.py
+new file mode 100644
+index 0000000..96a6924
+--- /dev/null
++++ b/tests/unit/test_package.py
+@@ -0,0 +1,23 @@
++import importlib
++
++import pytest
++
++import aate
++
++SUBPACKAGES = [
++    "aate.config",
++    "aate.logging",
++    "aate.domain",
++    "aate.exchange",
++    "aate.exchange.indodax",
++    "aate.reconciliation",
++]
++
++
++def test_version_is_defined() -> None:
++    assert aate.__version__
++
++
++@pytest.mark.parametrize("name", SUBPACKAGES)
++def test_subpackage_imports(name: str) -> None:
++    assert importlib.import_module(name) is not None

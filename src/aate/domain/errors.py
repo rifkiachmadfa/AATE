@@ -1,0 +1,43 @@
+"""Error hierarchy for AATE. All errors derive from AateError."""
+
+
+class AateError(Exception):
+    """Base class for all AATE errors."""
+
+
+class ConfigError(AateError):
+    """Configuration is missing, malformed or fails validation. Startup must abort."""
+
+
+class DataValidationError(AateError):
+    """External or internal data failed validation (missing field, bad value, stale, duplicate)."""
+
+
+class PermissionNotAllowedError(AateError):
+    """An operation outside the allowed set was requested.
+
+    Example: a trading call made through a read-only adapter.
+    """
+
+
+class ExchangeError(AateError):
+    """Base class for errors raised while talking to the exchange."""
+
+
+class ExchangeAuthError(ExchangeError):
+    """Credentials rejected or missing permission."""
+
+
+class ExchangeRateLimitError(ExchangeError):
+    """The exchange or the local limiter rejected the request because of rate limits."""
+
+
+class ExchangeProtocolError(ExchangeError):
+    """The exchange returned a response that is malformed or violates the expected contract."""
+
+
+class ExchangeTimeoutError(ExchangeError):
+    """No usable response was received. The outcome of the request is UNKNOWN.
+
+    Never retry a non-idempotent operation after this error; reconcile state first.
+    """

@@ -22,3 +22,14 @@ Reason: deterministic safety boundary.
 ## ADR-005 — Spot-only and least privilege
 Decision: spot only; API permissions View and Spot Trading; no withdrawal.
 Reason: constrain operational and financial risk.
+
+## ADR-006 — Configuration, fees and secrets
+Decision: non-secret configuration is a versioned TOML file validated at startup; secrets come only from environment variables (or a git-ignored `.env`).
+Reason: exchange-dependent values (endpoint, fees, rate limits) can change and must not be hidden in code; secrets must never enter the repository.
+Constraints:
+- Exchange-dependent values (`base_url`, timeout, rate limit, maker/taker fee) are required and have no defaults; a missing or invalid value aborts startup (`ConfigError`).
+- Unknown keys are rejected, so a secret placed in the config file fails startup.
+- Numeric values are `Decimal`; floats are rejected in domain models and TOML floats are parsed as `Decimal`.
+- `base_url` must use https.
+- Log output redacts sensitive keys and any registered secret value.
+- The example file ships fee placeholders (`CHANGE_ME`) that fail validation until replaced.
