@@ -8,6 +8,7 @@ from pydantic import Field, model_validator
 from aate.domain.base import DomainModel
 from aate.domain.enums import OrderStatus, OrderType, Side
 from aate.domain.market import Pair
+from aate.domain.marketdata import Rejection
 from aate.domain.types import NonNegDec, PositiveDec, Symbol, UtcDatetime
 
 
@@ -53,3 +54,24 @@ class Fill(DomainModel):
     @property
     def notional(self) -> Decimal:
         return self.price * self.quantity
+
+
+class OrdersSnapshot(DomainModel):
+    """Orders returned by one query.
+
+    ``rejected`` holds records that could not be parsed: they may be real orders, so any consumer
+    must treat a non-empty ``rejected`` as unknown exposure. ``truncated`` means the result hit
+    the requested limit and more records may exist.
+    """
+
+    orders: tuple[Order, ...] = ()
+    rejected: tuple[Rejection, ...] = ()
+    truncated: bool = False
+
+
+class FillsSnapshot(DomainModel):
+    """Fills returned by one query; ``rejected`` and ``truncated`` carry the same meaning."""
+
+    fills: tuple[Fill, ...] = ()
+    rejected: tuple[Rejection, ...] = ()
+    truncated: bool = False

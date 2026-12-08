@@ -8,6 +8,7 @@ from aate.config.models import (
     ExchangeConfig,
     FeeConfig,
     LoggingConfig,
+    PrivateExchangeConfig,
 )
 
 __all__ = [
@@ -17,6 +18,7 @@ __all__ = [
     "FeeConfig",
     "IndodaxCredentials",
     "LoggingConfig",
+    "PrivateExchangeConfig",
     "load_config",
     "load_credentials",
 ]

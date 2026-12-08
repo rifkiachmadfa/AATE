@@ -45,3 +45,28 @@ Constraints:
 - Bulk responses (pairs, all tickers, summaries, price increments) drop bad records into `rejected` with a reason; a pair absent from a snapshot must be treated as not tradable.
 - Zero-volume candles are rejected by default (validator option `allow_zero_volume`).
 Revisit: when an async consumer or WebSocket feed is introduced.
+
+## ADR-008 — Read-only private adapter on Trade API v2 (M0)
+Decision: the private adapter (`IndodaxPrivateReadClient`) uses Indodax Trade API v2 (`https://api.indodax.com`, GET, HMAC-SHA256 over the query string, `X-APIKEY`/`Sign` headers), not the legacy `/tapi` POST API.
+Reason: the official docs state the legacy `tradeHistory` and `orderHistory` methods were decommissioned on 2026-04-07 in favour of `GET /api/v2/myTrades` and `GET /api/v2/order/histories`. Reconciliation needs fills, so v2 is the only supported path. v2 also provides stable trade ids.
+Constraints:
+- Requires a dedicated TAPI v2 key; legacy keys do not work (official docs).
+- Read-only by construction: only GET, only the allowlist `ALLOWED_READ_PATHS` (account, openOrders, order, order/histories, myTrades). Any other path raises `PermissionNotAllowedError` before a request is built. The client has no method that places or cancels an order or moves funds; order submission belongs to the M3 Execution Manager behind a separate interface.
+- Private settings live in an optional `[private_exchange]` section. When present, every value is required with no default (ADR-006): base_url (https), timeout, rate limit, recvWindow, max history range and page size.
+- Each attempt is re-signed with a fresh timestamp. Only GET is retried; HTTP 429 / code -1003 is never retried.
+- History queries always send an explicit window (default: the maximum configured range) because the exchange default is only the last 24 hours and would silently hide older fills.
+- `Order.order_id` is always the FULL id (`btcidr-limit-6423`); the numeric id is derived only when calling `/api/v2/order`.
+- Unrecognised order status maps to `OrderStatus.UNKNOWN`; unparseable list records go to `rejected`; both must be treated as unknown exposure by consumers.
+- Documented but unverified offline (confirm with `pytest -m integration`): get-order accepts exactly one of `orderId`/`origClientOrderId` (docs table says both mandatory, note says either); an empty history is `{"data": []}` not `null`; open orders list carries `fullOrderId` on every record; the 300/min-per-IP limit applies across these endpoints.
+
+## ADR-009 — Fail-closed reconciliation (M0)
+Decision: `Reconciler` compares exchange state (balances, open orders, fills) with an `ExpectedState` supplied by the engine and returns a `ReconciliationReport` with status CLEAN, MISMATCH (state known, differs) or UNKNOWN (state could not be established). `entries_allowed` is true only for CLEAN.
+Reason: ai/TRADING_SAFETY.md requires blocking new entries on unknown open-order state, risk-state mismatch or exchange/API uncertainty, and reconciling on startup and after ambiguous outcomes.
+Constraints:
+- Read-only: the reconciler uses `PrivateReadSource` and cannot place, amend or cancel orders.
+- "Order not found" is never evidence of absence (the exchange may not expose a fresh order). It yields UNKNOWN / `NOT_FOUND`, never permission to resubmit. A "not found" conclusion also requires complete searches (get-order, open orders, history); rejected records or truncated history make it UNKNOWN.
+- A fresh start with an empty `ExpectedState` treats every open order as unexpected, so leftover orders block entries until acknowledged.
+- Fills are cross-checked against each order's executed quantity; any inconsistency, truncation or unparseable record is UNKNOWN.
+- Auth errors, clock skew and a withdrawal-capable key (ADR-005) are not recoverable by retry and propagate as exceptions instead of becoming report entries.
+- Balance tolerance is an explicit parameter, strict (zero) by default.
+- The report never blocks protection of open positions; that is the Position Manager's concern (M3). Wiring the report into the Risk Engine is M3 scope and is not done.

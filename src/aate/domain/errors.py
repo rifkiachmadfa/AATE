@@ -41,3 +41,18 @@ class ExchangeTimeoutError(ExchangeError):
 
     Never retry a non-idempotent operation after this error; reconcile state first.
     """
+
+
+class ExchangeClockSkewError(ExchangeError):
+    """The exchange rejected the request timestamp (outside recvWindow).
+
+    The local clock is probably skewed. Operator action is required; do not retry blindly.
+    """
+
+
+class OrderNotFoundError(ExchangeError):
+    """The exchange reported that an order was not found *or not yet available*.
+
+    This is NOT proof that the order does not exist: a freshly created order may not be visible
+    yet. Callers must treat it as an unknown outcome, never as permission to resubmit.
+    """

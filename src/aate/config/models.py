@@ -36,6 +36,30 @@ class ExchangeConfig(ConfigModel):
         return value
 
 
+class PrivateExchangeConfig(ConfigModel):
+    """Read-only private API settings (Indodax Trade API v2).
+
+    Optional section as a whole (public-data-only mode works without it), but when present every
+    value is REQUIRED and has no default, so exchange-dependent values never hide in code.
+    """
+
+    base_url: HttpUrl
+    timeout_seconds: PositiveDec
+    rate_limit_per_minute: int = Field(gt=0)
+    # Request validity window sent with every signed call. Local safety cap, not an exchange rule.
+    recv_window_ms: int = Field(gt=0, le=60_000)
+    # History endpoints cap the queried interval and the page size (current official docs).
+    max_history_range_days: int = Field(gt=0)
+    max_history_limit: int = Field(gt=0)
+
+    @field_validator("base_url")
+    @classmethod
+    def _require_https(cls, value: HttpUrl) -> HttpUrl:
+        if value.scheme != "https":
+            raise ValueError("base_url must use https")
+        return value
+
+
 class FeeConfig(ConfigModel):
     """Trading fees in percent (0.30 means 0.30%).
 
@@ -55,6 +79,7 @@ class AppConfig(ConfigModel):
     config_version: int
     exchange: ExchangeConfig
     fees: FeeConfig
+    private_exchange: PrivateExchangeConfig | None = None
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
 
     @field_validator("config_version")

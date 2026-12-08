@@ -20,6 +20,21 @@ max_quote_age_seconds = 15
 maker_fee_percent = "CHANGE_ME"
 taker_fee_percent = "CHANGE_ME"
 
+[private_exchange]
+# OPTIONAL section: read-only private API (Indodax Trade API v2). Omit it for public-data-only mode.
+# Requires a dedicated TAPI v2 key (created at https://indodax.com/trade_api); legacy keys do not work.
+# Permissions: View + Spot Trading only. NEVER enable withdrawal; the reconciler aborts if it is on.
+# Every value below is REQUIRED when the section is present. Verify against the current official docs.
+base_url = "https://api.indodax.com"
+timeout_seconds = 10
+# Docs state 300 requests/minute per IP for these endpoints; 120 leaves headroom. Not optimized.
+rate_limit_per_minute = 120
+# Validity window of each signed request (ms). Local safety cap, max 60000.
+recv_window_ms = 5000
+# History endpoints: maximum queried interval and page size per the official docs.
+max_history_range_days = 7
+max_history_limit = 1000
+
 [logging]
 level = "INFO"
 json_output = true

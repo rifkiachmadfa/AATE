@@ -99,3 +99,78 @@ def make_ticker() -> Callable[..., dict[str, Any]]:
 @pytest.fixture
 def make_candle() -> Callable[..., dict[str, Any]]:
     return candle_entry
+
+
+# ---------------------------------------------------------------- private (TAPI v2) payloads
+
+
+def account_payload(**overrides: Any) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "canTrade": True,
+        "canWithdraw": False,
+        "canWithdrawFiat": False,
+        "accountType": "individual",
+        "balances": [
+            {"asset": "IDR", "free": "900000", "locked": "100000"},
+            {"asset": "BTC", "free": "0.00100000", "locked": "0.00000000"},
+        ],
+        "uid": 1776329213,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def open_order_entry(**overrides: Any) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "symbol": "BTCIDR",
+        "orderId": 6423,
+        "clientOrderId": "clientx-sj82ks82j",
+        "side": "SELL",
+        "price": "421004000",
+        "stopPrice": "0",
+        "origQty": "0.02000000",
+        "executedQty": "0",
+        "status": "NEW",
+        "type": "LIMIT",
+        "time": NOW_MS,
+        "fullOrderId": "btcidr-limit-6423",
+    }
+    entry.update(overrides)
+    return entry
+
+
+def history_entry(**overrides: Any) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "orderId": "btcidr-limit-6423",
+        "clientOrderId": "clientx-1",
+        "symbol": "btcidr",
+        "side": "BUY",
+        "type": "LIMIT",
+        "status": "FILLED",
+        "price": "117000000",
+        "oriQty": "0.01",
+        "executedQty": "0.01",
+        "submitTime": NOW_MS,
+        "finishTime": NOW_MS + 1000,
+    }
+    entry.update(overrides)
+    return entry
+
+
+def trade_entry(**overrides: Any) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "tradeId": "72057594037936570",
+        "orderId": "btcidr-limit-6423",
+        "clientOrderId": "clientx-1",
+        "symbol": "btcidr",
+        "price": "117000000",
+        "qty": "0.01",
+        "quoteQty": "1170000",
+        "commission": "468",
+        "commissionAsset": "idr",
+        "isBuyer": True,
+        "isMaker": False,
+        "time": NOW_MS,
+    }
+    entry.update(overrides)
+    return entry
