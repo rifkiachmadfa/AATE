@@ -6,6 +6,7 @@ Secrets never appear here; see aate.config.credentials.
 """
 
 from decimal import Decimal
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -19,7 +20,7 @@ from pydantic import (
 )
 
 from aate.domain.marketdata import Timeframe
-from aate.domain.types import PositiveDec, to_decimal
+from aate.domain.types import NonNegDec, PositiveDec, to_decimal
 
 SUPPORTED_CONFIG_VERSION = 1
 
@@ -267,6 +268,55 @@ class RegimeConfig(ConfigModel):
         return self
 
 
+class TrendPullbackConfig(ConfigModel):
+    """Rules of the Trend-Pullback long setup (M2c). All counts are 15m candles.
+
+    ALL VALUES ARE INITIAL HYPOTHESES, not optimized; validate in backtest and paper trading.
+    Optional section as a whole; when present every value is REQUIRED and has no default
+    (ADR-006). Requires ``[features]``, ``[regime]`` and ``[reentry]`` (checked by
+    ``AppConfig``). Indicator periods live in ``[features]``; the ADX minimum of the 1h/4h trend
+    is ``regime.trend_adx_min``.
+    """
+
+    # The impulse high is the highest high of this many candles before the confirmation candle.
+    impulse_lookback_candles: int = Field(gt=1)
+    # Most candles from just after the impulse high through the confirmation candle.
+    pullback_max_candles: int = Field(gt=0)
+    # Depth (impulse high - pullback low) in ATR units.
+    min_pullback_depth_atr: PositiveDec
+    max_pullback_depth_atr: PositiveDec
+    # Lower edge of the value zone: no pullback candle may close more than this many ATR below
+    # the slow EMA. (The upper edge is the fast EMA, which the reclaim rule already implies.)
+    value_zone_break_atr: NonNegDec
+    # Anti-FOMO: maximum distance of the newest close above the fast EMA / VWAP, in ATR units.
+    max_extension_ema_atr: PositiveDec
+    max_extension_vwap_atr: PositiveDec
+    # Invalidation = pullback low - this many ATR.
+    invalidation_buffer_atr: PositiveDec
+    # A setup lives for this many candles counted from the close of its confirmation candle.
+    setup_valid_candles: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _check_relations(self) -> "TrendPullbackConfig":
+        if self.min_pullback_depth_atr >= self.max_pullback_depth_atr:
+            raise ValueError("min_pullback_depth_atr must be smaller than max_pullback_depth_atr")
+        if self.pullback_max_candles >= self.impulse_lookback_candles:
+            raise ValueError("pullback_max_candles must be smaller than impulse_lookback_candles")
+        return self
+
+
+class ReentryConfig(ConfigModel):
+    """Persistent re-entry guard (M2c). Cooldowns are in 15m candles; they are HYPOTHESES.
+
+    Optional section as a whole; when present every value is REQUIRED (ADR-006).
+    """
+
+    # SQLite file, separate from the candle history. ``:memory:`` is for tests only.
+    state_db_path: str = Field(min_length=1)
+    stop_out_cooldown_candles: int = Field(gt=0)
+    abnormal_cooldown_candles: int = Field(gt=0)
+
+
 class LoggingConfig(ConfigModel):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     json_output: bool = True
@@ -281,6 +331,8 @@ class AppConfig(ConfigModel):
     universe: UniverseConfig | None = None
     features: FeaturesConfig | None = None
     regime: RegimeConfig | None = None
+    trend_pullback: TrendPullbackConfig | None = None
+    reentry: ReentryConfig | None = None
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
 
     @field_validator("config_version")
@@ -312,4 +364,43 @@ class AppConfig(ConfigModel):
                     f"features need {needed} closed {timeframe.value} candles but "
                     f"market_data.history_lookback_candles is {lookback}"
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _trend_pullback_needs_its_inputs(self) -> "AppConfig":
+        if self.trend_pullback is None:
+            return self
+        for name in ("features", "regime", "reentry"):
+            if getattr(self, name) is None:
+                raise ValueError(f"[trend_pullback] requires the [{name}] section")
+        return self
+
+    @model_validator(mode="after")
+    def _trend_pullback_fits_history(self) -> "AppConfig":
+        """A setup is recomputed as of its confirmation candle, up to
+        ``setup_valid_candles - 1`` candles back, so that many candles of history are spare."""
+        tp, features, market_data = self.trend_pullback, self.features, self.market_data
+        if tp is None or features is None or market_data is None:
+            return self
+        needed = (
+            max(features.required_candles(Timeframe.M15), tp.impulse_lookback_candles + 1)
+            + tp.setup_valid_candles
+            - 1
+        )
+        if needed > market_data.history_lookback_candles:
+            raise ValueError(
+                f"[trend_pullback] needs {needed} closed 15m candles but "
+                f"market_data.history_lookback_candles is {market_data.history_lookback_candles}"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _state_is_separate_from_history(self) -> "AppConfig":
+        if self.reentry is None or self.market_data is None:
+            return self
+        state, history = self.reentry.state_db_path, self.market_data.history_db_path
+        if state != ":memory:" and (
+            Path(state).expanduser().resolve() == Path(history).expanduser().resolve()
+        ):
+            raise ValueError("reentry.state_db_path must differ from market_data.history_db_path")
         return self

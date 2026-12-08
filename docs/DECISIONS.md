@@ -119,3 +119,34 @@ Constraints:
 - Not here: hysteresis, cooldown and strategy choice (Selector, M5).
 - Config: optional `[regime]` section, every value required with no default (ADR-006), all values hypotheses; it requires `[features]`.
 Not verified / known gaps: spread "widening" needs a baseline that M1 does not persist yet, so until the caller supplies one only the absolute ceiling applies. Order book `fetched_at` is local time while decision time is exchange time; `max_spread_age_seconds` is the tolerance in both directions. ABNORMAL looks only at the newest closed 15m candle; how long to stay out afterwards is the Selector's cooldown. A stale-history `DataValidationError` is reported as ABNORMAL (data inconsistent) because the feature engine does not distinguish it. No live run; the example thresholds are untuned.
+
+## ADR-013 — Trend-Pullback candidate, WAIT output and persistent re-entry lock (M2c)
+Decision: `aate.strategy` adds a pure evaluator (`evaluate_trend_pullback`) that returns a `Decision`: WAIT with reason codes (default) or exactly one `Setup`. `EntryEvaluator` joins it with a re-entry state kept in its own SQLite file (`SqliteReentryStateStore`).
+Reason: the baseline needs an explicit, explainable entry rule, and the anti-FOMO lock must survive restarts without mixing into the immutable candle history or migrating its schema.
+Rules:
+- Context: M2b regime TREND_UP for the same pair and instant (1h and 4h direction, `regime.trend_adx_min`). 1h structure: last two confirmed swing highs rising, last two swing lows rising, newest 1h close above the last swing low.
+- Reclaim: a 15m candle closes above the fast EMA after the previous one closed at or below it, within `setup_valid_candles`, and the newest close is still above.
+- Pullback: candles after the impulse high (highest high of `impulse_lookback_candles` before the reclaim, first occurrence) through the reclaim. Bounded by `pullback_max_candles` and by min/max depth in ATR. No close more than `value_zone_break_atr` below the slow EMA; fast EMA above slow at the reclaim. The upper edge of the value zone is the fast EMA, already implied by the reclaim, so it has no separate parameter.
+- Anti-FOMO: newest close at most `max_extension_ema_atr` above the fast EMA and `max_extension_vwap_atr` above the rolling VWAP.
+- Invalidation = pullback low - `invalidation_buffer_atr` x ATR (not rounded to the tick). Price trading there after the reclaim kills the setup.
+- Identity: `pullback_id` = hash(strategy, pair, impulse-high candle); `setup_id` adds version and reclaim candle. Consumption is per PULLBACK, so a second reclaim of a used pullback is refused. `pullback_id` excludes the version so an upgrade cannot free a used pullback.
+- Determinism: setup values are computed as of the reclaim over a fixed-length window (`history_lookback_candles - setup_valid_candles + 1`).
+Re-entry guard:
+- The whole pullback must start at or after the last exit and at or after `tracking_since`.
+- A new or deleted state file is uninitialized and blocks all entries until `initialize()` is called once.
+- Cooldowns after a stop-out and after any ABNORMAL regime result (recorded by `EntryEvaluator`, which must therefore see every regime result).
+- Events are append-only; the newest of each kind wins. Unreadable, corrupt or foreign files mean unknown state (WAIT).
+- `consume_setup` is atomic and refuses a used, expired or overtaken setup.
+Boundaries (not here):
+- No size, target, net reward:risk or order: Risk Engine/Execution (M3), exits (M6). The 1:1.5 floor is NOT checked yet, so a `Setup` is not tradable on its own.
+- No strategy registry or validated status (M5). Trend-Pullback is NOT validated.
+- Liquidity (universe eligibility) is not checked here; the caller must evaluate only eligible pairs.
+- Open positions are not known here; blocking a second entry on a held pair (no averaging down) is M3.
+Contract for M3: call `initialize()` with current exchange time only after a CLEAN reconciliation; call `record_exit` for every sell that closes or reduces a position (STOP_OUT for stops); call `consume_setup` BEFORE submitting; re-check price extension against the live ask.
+Known gaps:
+- ABNORMAL moves that happen while the engine is not running are not recorded.
+- Any ABNORMAL result starts the cooldown, including data problems such as stale history before the first sync.
+- An abnormal observation whose write failed is held in memory (pair stays blocked) and is lost if the process restarts before it is written.
+- Once an impulse high leaves the lookback window, a later lower high counts as a new pullback.
+- A pullback with expanding candle ranges can raise the 15m ATR percentile enough for M2b to label HIGH_VOLATILITY, which blocks the setup. How often this happens on real data is unmeasured.
+- All thresholds are untuned hypotheses. No backtest, no live data, no claim of profitability.

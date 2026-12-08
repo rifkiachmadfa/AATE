@@ -92,6 +92,29 @@ high_vol_atr_pct = 0.02            # ATR / close as a fraction
 trend_adx_min = 25
 range_adx_max = 20
 
+[trend_pullback]
+# OPTIONAL section (M2c): Trend-Pullback long. Requires [features], [regime] and [reentry]. Every
+# value is REQUIRED when present. ALL VALUES ARE INITIAL HYPOTHESES (not optimized, not shown to
+# be profitable). Counts are 15m candles. Indicator periods are in [features]; the minimum ADX of
+# the 1h/4h trend is regime.trend_adx_min.
+impulse_lookback_candles = 48       # 12h: window searched for the impulse high
+pullback_max_candles = 16           # 4h: longest accepted pullback
+min_pullback_depth_atr = 1.0        # (impulse high - pullback low) / ATR
+max_pullback_depth_atr = 4.0
+value_zone_break_atr = 0.5          # no close further than this below the slow EMA
+max_extension_ema_atr = 1.0         # anti-FOMO: newest close above fast EMA
+max_extension_vwap_atr = 3.0        # anti-FOMO: newest close above rolling VWAP
+invalidation_buffer_atr = 0.5       # invalidation = pullback low - buffer
+setup_valid_candles = 2             # from the close of the confirmation candle
+
+[reentry]
+# OPTIONAL section (M2c): persistent re-entry lock. Every value is REQUIRED when present.
+# Separate SQLite file (never the candle history). A new or deleted file blocks all entries
+# until it is explicitly initialized. Cooldowns are HYPOTHESES, in 15m candles.
+state_db_path = "data/strategy_state.sqlite"
+stop_out_cooldown_candles = 8       # 2h
+abnormal_cooldown_candles = 8       # 2h
+
 [logging]
 level = "INFO"
 json_output = true
