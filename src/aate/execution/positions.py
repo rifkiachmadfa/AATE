@@ -18,13 +18,13 @@ from decimal import ROUND_DOWN, Decimal
 from enum import StrEnum
 from typing import Protocol
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from aate.config.models import ExecutionConfig
 from aate.domain.account import AccountInfo
 from aate.domain.base import DomainModel
 from aate.domain.market import Pair, PairRules
-from aate.domain.marketdata import OrderBook
+from aate.domain.marketdata import OrderBook, Timeframe
 from aate.domain.types import NonNegDec, PositiveDec, UtcDatetime
 from aate.execution.ledger import UnknownOrderError
 from aate.execution.manager import ExecutionManager, SubmitResult, SubmitStatus
@@ -34,6 +34,8 @@ from aate.execution.orders import (
     entry_client_order_id,
     new_exit_order,
 )
+from aate.exits.models import ExitRules, OpenPositionView
+from aate.exits.rules import evaluate_exit_rules
 from aate.logging import get_logger
 from aate.risk.models import ApprovedEntry, PositionRisk
 from aate.strategy.models import ExitKind, Setup
@@ -49,8 +51,10 @@ class PositionState(StrEnum):
 
 
 class ExitReason(StrEnum):
-    STOP = "stop"
+    STOP = "stop"  # the initial stop
     TARGET = "target"
+    TRAILING_STOP = "trailing_stop"  # a stop raised by the trailing rule (M6d)
+    TIME_STOP = "time_stop"  # the time-stop rule (M6d)
 
 
 class Position(DomainModel):
@@ -59,14 +63,24 @@ class Position(DomainModel):
     entry_client_order_id: str = Field(min_length=1)
     created_at: UtcDatetime
     risk_amount: PositiveDec  # loss at the stop, net of costs (from the approval)
-    stop_price: PositiveDec
+    stop_price: PositiveDec  # current stop; only ever raised (trailing), never lowered
     target_price: PositiveDec
+    # M6d. ``None`` on records written before M6d: their stop was never moved.
+    initial_stop_price: PositiveDec | None = None
+    opened_at: UtcDatetime | None = None  # first time something was seen held (time stop)
+    high_water: PositiveDec | None = None  # highest best bid seen while OPEN (trailing)
     state: PositionState = PositionState.PENDING
     entry_counted: bool = True  # False when nothing was ever sent (blocked or rejected)
     exit_reason: ExitReason | None = None
     exit_client_order_ids: tuple[str, ...] = ()
     recorded_sold: NonNegDec = Decimal(0)  # sold quantity already reported to the re-entry lock
     closed_at: UtcDatetime | None = None
+
+    @model_validator(mode="after")
+    def _stop_never_below_initial(self) -> "Position":
+        if self.initial_stop_price is not None and self.stop_price < self.initial_stop_price:
+            raise ValueError("stop_price is below initial_stop_price: a stop was widened")
+        return self
 
 
 class PositionStore(Protocol):
@@ -98,11 +112,15 @@ class PositionManager:
         store: PositionStore,
         reentry: ReentryStateStore,
         config: ExecutionConfig,
+        exit_rules: ExitRules | None = None,
     ) -> None:
         self._exec = execution
         self._store = store
         self._reentry = reentry
         self._cfg = config
+        # Trailing/time rules. None or empty = off (default). The caller passes
+        # ``build_exit_rules(cfg.exits, "live")``, which keeps only ``validated`` rules (ADR-023).
+        self._rules = exit_rules or ExitRules()
         self._positions: dict[str, Position] = {}
 
     # ------------------------------------------------------------ entry
@@ -118,6 +136,7 @@ class PositionManager:
             risk_amount=approved.risk_amount,
             stop_price=approved.stop_price,
             target_price=approved.target_price,
+            initial_stop_price=approved.stop_price,
         )
         if position.position_id in self._positions:
             return SubmitResult(status=SubmitStatus.BLOCKED, reason="position already exists")
@@ -176,7 +195,7 @@ class PositionManager:
         sold = sum((o.filled_quantity for o in exits), Decimal(0))
         if sold > position.recorded_sold:
             newest = max(f.timestamp for o in exits for f in o.fills)
-            kind = ExitKind.STOP_OUT if position.exit_reason is ExitReason.STOP else ExitKind.OTHER
+            kind = ExitKind.STOP_OUT if self._is_loss_stop(position, entry) else ExitKind.OTHER
             self._reentry.record_exit(
                 position.pair, newest, kind
             )  # any sell that reduces a position
@@ -196,12 +215,34 @@ class PositionManager:
             update.update(state=PositionState.CLOSED, closed_at=now)
         else:
             update["state"] = PositionState.OPEN
+            if position.opened_at is None:
+                update["opened_at"] = now
         return self._put(position.model_copy(update=update)) if update else position
 
+    @staticmethod
+    def _is_loss_stop(position: Position, entry: ManagedOrder) -> bool:
+        """STOP_OUT (re-entry cooldown) for the initial stop, and for a trailing stop that still
+        sits below the average entry price (a loss)."""
+        if position.exit_reason is ExitReason.STOP:
+            return True
+        avg = entry.average_fill_price
+        return (
+            position.exit_reason is ExitReason.TRAILING_STOP
+            and avg is not None
+            and position.stop_price < avg
+        )
+
     def tick(
-        self, books: Mapping[str, OrderBook], rules: Mapping[str, PairRules], now: datetime
+        self,
+        books: Mapping[str, OrderBook],
+        rules: Mapping[str, PairRules],
+        now: datetime,
+        atr: Mapping[str, Decimal] | None = None,
     ) -> tuple[Position, ...]:
-        """One management pass: refresh orders, cancel stale ones, sync and protect positions."""
+        """One management pass: refresh orders, cancel stale ones, sync and protect positions.
+
+        ``atr`` maps pair id to the current 15m ATR for the trailing rule; a missing value
+        means the stop is left where it is."""
         self._exec.refresh_active(now)
         self._exec.cancel_timed_out(now)
         for position in list(self._positions.values()):
@@ -214,12 +255,11 @@ class PositionManager:
             position = self.sync(position, pair_rules, now)
             book = books.get(position.pair.id)
             if position.state is PositionState.OPEN and book is not None:
-                self._protect(position, book, pair_rules, now)
+                position, time_exit = self._track(position, book, pair_rules, now, atr or {})
+                self._protect(position, book, pair_rules, now, time_exit=time_exit)
         return self.positions()
 
-    def _protect(
-        self, position: Position, book: OrderBook, rules: PairRules, now: datetime
-    ) -> None:
+    def _fresh_bid(self, position: Position, book: OrderBook, now: datetime) -> Decimal | None:
         bid = book.best_bid
         age = (now - book.fetched_at).total_seconds()
         if (
@@ -228,12 +268,72 @@ class PositionManager:
             or age < 0
             or (Decimal(str(age)) > self._cfg.max_book_age_seconds)
         ):
+            return None
+        return bid.price
+
+    def _track(
+        self,
+        position: Position,
+        book: OrderBook,
+        rules: PairRules,
+        now: datetime,
+        atr: Mapping[str, Decimal],
+    ) -> tuple[Position, bool]:
+        """High-water mark, trailing stop and time stop (M6d). Returns the (possibly updated)
+        position and whether the time stop fired. Fail-closed: anything unusable changes nothing,
+        and the stop is only ever raised."""
+        bid = self._fresh_bid(position, book, now)
+        entry = self._order(position.entry_client_order_id)
+        avg = entry.average_fill_price if entry is not None else None
+        if bid is None or avg is None or position.opened_at is None:
+            return position, False
+        opened_at = position.opened_at
+        high = max(position.high_water or avg, bid)
+        if high != position.high_water:
+            position = self._put(position.model_copy(update={"high_water": high}))
+        if self._rules.trailing is None and self._rules.time_stop is None:
+            return position, False
+        initial = position.initial_stop_price or position.stop_price
+        try:
+            view = OpenPositionView(
+                entry_price=avg,
+                initial_stop=initial,
+                current_stop=position.stop_price,
+                high_water=max(high, avg),
+                candles_held=max(0, int((now - opened_at) / Timeframe.M15.duration)),
+                atr=atr.get(position.pair.id),
+            )
+        except ValueError:
+            _log.error("%s: exit-rule inputs are inconsistent; rules skipped", position.pair)
+            return position, False
+        tick = rules.price_increment or Decimal(1).scaleb(-rules.price_precision)
+        result = evaluate_exit_rules(view, self._rules, tick_size=tick)
+        if result.new_stop is not None and result.new_stop > position.stop_price:
+            position = self._put(position.model_copy(update={"stop_price": result.new_stop}))
+            _log.info("%s: trailing stop raised to %s", position.pair, result.new_stop)
+        return position, result.time_exit
+
+    def _protect(
+        self,
+        position: Position,
+        book: OrderBook,
+        rules: PairRules,
+        now: datetime,
+        *,
+        time_exit: bool = False,
+    ) -> None:
+        price_now = self._fresh_bid(position, book, now)
+        bid = book.best_bid
+        if price_now is None or bid is None:
             _log.warning("%s: no fresh bid, protection not evaluated", position.pair)
             return
         if bid.price <= position.stop_price:
-            reason = ExitReason.STOP
+            raised = position.stop_price > (position.initial_stop_price or position.stop_price)
+            reason = ExitReason.TRAILING_STOP if raised else ExitReason.STOP
         elif bid.price >= position.target_price:
             reason = ExitReason.TARGET
+        elif time_exit:
+            reason = ExitReason.TIME_STOP
         else:
             return
         exits = self._exits(position)
@@ -318,6 +418,9 @@ class PositionManager:
         )
 
     def _put(self, position: Position) -> Position:
+        known = self._positions.get(position.position_id)
+        if known is not None and position.stop_price < known.stop_price:
+            raise ValueError("refusing to lower a position's stop")  # never widened
         self._store.save_position(position)
         self._positions[position.position_id] = position
         return position

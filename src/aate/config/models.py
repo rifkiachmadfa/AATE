@@ -433,6 +433,42 @@ class RiskConfig(ConfigModel):
         return self
 
 
+class _ExitRuleBase(ConfigModel):
+    """Shared gate of the optional exit rules (M6b): live only runs ``validated`` rules."""
+
+    status: Literal["candidate", "validated"]
+    # Pointer to the reproducible walk-forward result (ADR number or report path). Required for
+    # ``validated``; an operator claim, not verified here (same convention as ADR-020).
+    evidence_ref: str | None = None
+
+    @model_validator(mode="after")
+    def _check_evidence(self) -> "_ExitRuleBase":
+        if self.status == "validated" and not (self.evidence_ref or "").strip():
+            raise ValueError("a validated exit rule requires evidence_ref")
+        return self
+
+
+class TrailingRuleConfig(_ExitRuleBase):
+    activation_r: PositiveDec  # trailing starts once the high-water mark is this many R in profit
+    trail_atr: PositiveDec  # stop = high-water mark minus this many ATR; it can only rise
+
+
+class TimeStopRuleConfig(_ExitRuleBase):
+    max_candles: int = Field(gt=0)  # exit signal once the position has been held this long
+
+
+class ExitConfig(ConfigModel):
+    """Flexible exit engine (M6). Optional section; when present the target values are REQUIRED
+    (ADR-006). ALL VALUES ARE HYPOTHESES. ``trailing`` and ``time_stop`` are OFF unless their
+    subsection exists, and live only uses them when ``status = "validated"``.
+    """
+
+    resistance_buffer_atr: PositiveDec  # structure target sits this many 15m ATR below resistance
+    volatility_reach_atr: PositiveDec  # volatility target = entry + this many 1h ATR
+    trailing: TrailingRuleConfig | None = None
+    time_stop: TimeStopRuleConfig | None = None
+
+
 class ExecutionConfig(ConfigModel):
     """Execution Manager and Position Manager settings (M3c/M3d). Optional section; when present
     every value is REQUIRED (ADR-006). ALL NUMERIC VALUES ARE HYPOTHESES.
@@ -470,6 +506,7 @@ class AppConfig(ConfigModel):
     selector: SelectorConfig | None = None
     ml_gate: MlGateConfig | None = None
     risk: RiskConfig | None = None
+    exits: ExitConfig | None = None
     execution: ExecutionConfig | None = None
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
 

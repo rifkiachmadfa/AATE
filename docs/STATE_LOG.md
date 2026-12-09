@@ -36,3 +36,12 @@ Base 351bd93. Fix: `SplitConfig` menolak `embargo_rows < label_horizon_rows` (ke
 - 2026-12-09 M5a: registry + config [[strategy_registry.strategies]]; tes: tests/unit/strategy/test_strategy_registry.py + tests/unit/config lolos (sandbox).
 - 2026-12-09 M5b: selector + selector_state + [selector] config; tes: tests/unit/strategy + tests/unit/config lolos; 1 bug cooldown-origin ditemukan tes dan diperbaiki (sandbox).
 - 2026-12-09 M5c: adaptive evaluator + ml gate + [ml_gate]; tes: tests/unit/strategy, tests/unit/ml/test_ml_gate.py, tests/unit/config lolos (sandbox).
+
+## 2026-12-09 M6a/M6b (di atas e924825)
+Tambah aate.exits (target, rules), ExitConfig, [exits] di toml, ADR-023. Tes: tests/unit/exits + config.
+
+## 2026-12-09 M6c (di atas 2d7b649 = M6a/b)
+Tambah exits.replay/report/compare (CLI), ADR-024. Smoke CLI pada SQLite sintetis 23 hari: jalan ~19s, 1 sinyal, 0 trade.
+
+## 2026-12-09 M6d (di atas m6c-wip)
+PositionManager: exit_rules, high_water/opened_at/initial_stop_price, stop hanya naik, TRAILING_STOP/TIME_STOP. ADR-025. Tes: tests/unit/execution/test_execution_trailing.py.

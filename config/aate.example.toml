@@ -156,6 +156,21 @@ min_net_reward_risk_above_soft = 2.0
 max_spread_bps = 25                 # ceiling on the quoted spread
 max_slippage_bps = 20               # ceiling on the caller's slippage estimates
 
+[exits]
+# OPTIONAL section (M6a/M6b): flexible exit engine. Target values are REQUIRED when present.
+# ALL VALUES ARE HYPOTHESES (not optimized). Validate in backtest/walk-forward before relying on them.
+resistance_buffer_atr = 0.25        # structure target = nearest resistance minus this x 15m ATR
+volatility_reach_atr = 1.5          # volatility target = entry + this x 1h ATR
+# Trailing stop and time stop are OFF unless a subsection exists. Live runs them only when
+# status = "validated" (needs evidence_ref to a walk-forward result); candidates are backtest-only.
+# [exits.trailing]
+# status = "candidate"
+# activation_r = 1.0                # trailing starts once the high-water mark is 1R in profit
+# trail_atr = 2.0                   # stop = high-water mark minus 2 x 15m ATR; it can only rise
+# [exits.time_stop]
+# status = "candidate"
+# max_candles = 16                  # 16 x 15m = 4h
+
 [execution]
 # OPTIONAL section (M3c/M3d): Execution Manager and Position Manager. Requires [private_exchange],
 # [reentry] and [risk]. Every value is REQUIRED when present. Numeric values are HYPOTHESES.

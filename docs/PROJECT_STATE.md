@@ -13,11 +13,12 @@ Keputusan terkunci: adaptive selection, flexible target, AI/ML advisory awal. De
 | M3 Risk/execution | M3a-e implemented di balik `live_orders_enabled` (default off); belum sign-off | 014-018 | Belum dites ke exchange riil (signing POST, DELETE, `-2010`, `fullOrderId`). Tanpa mutation check; edge case tipis. |
 | M4 Early AI/ML | M4a-f implemented (dataset -> label -> purged split -> trained model); modul terpisah, belum sign-off | 019 | Hanya data sintetis/random-walk; belum ada data riil, tidak ada klaim edge. `aate.ml` belum dipakai alur trading (integrasi = M5). Regime model masih split berbasis baris. |
 | M5 Adaptive framework | M5a registry, M5b selector, M5c adaptive evaluator + ML veto implemented; belum sign-off | 020-022 | Trend-Pullback `candidate` (bukan validated); belum dipanggil orkestrator (M7); ambang = hipotesis; penalti anomali & ML regime belum dipakai. |
-| M6 Flexible exits | Belum diverifikasi | - | Exit target source, trailing/time exit. |
+| M6 Flexible exits | M6a target, M6b rules, M6c replay offline, M6d trailing/time di PositionManager (off by default, live hanya `validated`) implemented; belum sign-off | 023-025 | Ambang = hipotesis; replay baru diuji dengan data sintetis, belum data riil; belum dipanggil alur trading; trailing/time off by default, live hanya `validated`. |
 | M7 Backtest/paper | Belum diverifikasi | - | Scheduler/orkestrasi, start-of-day equity & PnL. |
 | M8 Live pilot | Belum dimulai | - | |
 
 ## Verifikasi terakhir
+M6a/M6b: lihat docs/STATE_LOG.md (2026-12-09), di atas commit e924825.
 `pytest`: 1176 passed, 16 deselected (integration); `ruff check .` bersih; `mypy src` bersih (71 file); 2026-12-09, di atas commit 379f940 + patch M4 fix.
 Sandbox tidak punya akses jaringan ke indodax.com dan tidak ada API key.
 
