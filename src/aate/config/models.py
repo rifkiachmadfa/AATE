@@ -502,6 +502,46 @@ class PaperConfig(ConfigModel):
     max_candle_age_seconds: PositiveDec  # newest closed 15m candle older than this: no entries
 
 
+class PilotConfig(ConfigModel):
+    """Controlled live pilot (M8a-c). Optional section; when present every value is REQUIRED
+    (ADR-006). Limits are fixed BEFORE the pilot starts. ALL VALUES ARE HYPOTHESES.
+
+    Requires ``[execution]``, ``[risk]``, ``[paper]`` and ``[market_data]``. The slippage and fee
+    tolerances are added on top of the PAPER assumptions (``paper.exit_slippage_bps`` and
+    ``fees.taker_fee_percent``): a live deviation larger than that halts the bot.
+    """
+
+    pairs: tuple[str, ...] = Field(min_length=1)  # whitelist, e.g. "btc_idr"
+    allocation_cap_quote: PositiveDec  # IDR: max notional of open entries at any time
+    max_order_notional_quote: PositiveDec  # IDR: max notional of one BUY order
+    max_entries_per_day: int = Field(gt=0)  # pilot cap per trading day (WIB)
+    state_dir: str = Field(min_length=1)  # live SQLite files, halt file, shadow log
+    max_candle_age_seconds: PositiveDec  # newest closed 15m candle older than this: no entries
+    tick_margin_seconds: PositiveDec  # tick this long after every 15m close
+    max_unclean_ticks: int = Field(gt=0)  # consecutive unclean reconciliations before halt
+    max_api_error_ticks: int = Field(gt=0)  # consecutive ticks with API/data-refresh failure
+    max_stale_ticks: int = Field(gt=0)  # consecutive ticks with every pilot pair stale
+    slippage_tolerance_bps: NonNegDec  # added to paper.exit_slippage_bps
+    fee_tolerance_percent: NonNegDec  # added to fees.taker_fee_percent (percentage points)
+
+    @field_validator("pairs")
+    @classmethod
+    def _pairs_are_idr(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        for item in value:
+            parts = item.split("_")
+            if len(parts) != 2 or parts[1] != "idr" or not parts[0] or item != item.lower():
+                raise ValueError(f"pilot pair must look like 'btc_idr' (IDR only), got {item!r}")
+        if len(set(value)) != len(value):
+            raise ValueError("pilot.pairs has duplicates")
+        return value
+
+    @model_validator(mode="after")
+    def _order_within_allocation(self) -> "PilotConfig":
+        if self.max_order_notional_quote > self.allocation_cap_quote:
+            raise ValueError("pilot.max_order_notional_quote exceeds pilot.allocation_cap_quote")
+        return self
+
+
 class LoggingConfig(ConfigModel):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     json_output: bool = True
@@ -525,6 +565,7 @@ class AppConfig(ConfigModel):
     exits: ExitConfig | None = None
     execution: ExecutionConfig | None = None
     paper: PaperConfig | None = None
+    pilot: PilotConfig | None = None
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
 
     @field_validator("config_version")
@@ -611,6 +652,18 @@ class AppConfig(ConfigModel):
             o != ":memory:" and Path(o).expanduser().resolve() == mine for o in others
         ):
             raise ValueError("execution.state_db_path must be its own file")
+        return self
+
+    @model_validator(mode="after")
+    def _pilot_needs_its_inputs(self) -> "AppConfig":
+        if self.pilot is None:
+            return self
+        for name in ("execution", "risk", "paper", "market_data"):
+            if getattr(self, name) is None:
+                raise ValueError(f"[pilot] requires the [{name}] section")
+        assert self.risk is not None
+        if self.pilot.max_entries_per_day > self.risk.entries_hard_cap:
+            raise ValueError("pilot.max_entries_per_day exceeds risk.entries_hard_cap")
         return self
 
     @model_validator(mode="after")

@@ -15,11 +15,12 @@ Keputusan terkunci: adaptive selection, flexible target, AI/ML advisory awal. De
 | M5 Adaptive framework | M5a registry, M5b selector, M5c adaptive evaluator + ML veto implemented; belum sign-off | 020-022 | Trend-Pullback `candidate` (bukan validated); belum dipanggil orkestrator (M7); ambang = hipotesis; penalti anomali & ML regime belum dipakai. |
 | M6 Flexible exits | M6a target, M6b rules, M6c replay offline, M6d trailing/time di PositionManager (off by default, live hanya `validated`) implemented; belum sign-off | 023-025 | Ambang = hipotesis; replay baru diuji dengan data sintetis, belum data riil; belum dipanggil alur trading; trailing/time off by default, live hanya `validated`. |
 | M7 Backtest/paper | M7a akuntansi, M7b `SimulatedGateway`, M7c `TradingLoop.step` (`aate.orchestration`), M7d backtest end-to-end (`aate.backtest`), M7e walk-forward (`aate.walkforward`), M7f paper daemon/report (`aate.paper`), M7g fault-injection tests implemented; belum sign-off | 026-027 | Batas hari = WIB (ADR-026); M7f belum dijalankan dengan data publik riil (sandbox tanpa jaringan; CandleService.sync belum dihubungkan ke daemon di CLI); M7e belum ada data riil; backtest `research_candidates` hanya untuk riset, bukan bukti validasi. Fill model, participation_rate, spread/depth sintetis = hipotesis; belum ada data riil. |
-| M8 Live pilot | Belum dimulai | - | |
+| M8 Live pilot | M8a runner (`aate.live`), M8b `[pilot]`+guard+shadow+arming, M8c halt/auto-halt implemented; belum sign-off; M8d-e belum dimulai | 028 | Tes hanya dengan fake/sim; belum dijalankan ke Indodax riil. Strategi masih `candidate` -> live tetap WAIT. Default `python -m aate.live run` = shadow. |
 
 ## Verifikasi terakhir
 M6a/M6b: lihat docs/STATE_LOG.md (2026-12-09), di atas commit e924825.
 `pytest -m "not integration"`: 1302 passed, 16 deselected; ruff+mypy bersih untuk walkforward/paper/simulation/backtest; 2026-12-09, di atas commit 8fe87aa + patch M7e-g (belum di-commit).
+`pytest tests/unit/live`: 34 passed (M8a-c); suite penuh lihat docs/STATE_LOG.md (2026-12-09 M8a-c).
 Sandbox tidak punya akses jaringan ke indodax.com dan tidak ada API key.
 
 ## Gap terbuka (M3)

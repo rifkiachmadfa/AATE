@@ -58,3 +58,8 @@ Added aate.accounting (tracker, SQLite store, RiskContext builder) and aate.simu
 - Baru: `aate.walkforward` (windows, compare/gate), `aate.paper` (stack file-backed, daemon, SqliteJournal, LiveMarketView, report), `SimulatedGateway.export_state/import_state`, `BacktestSetup.ml`, `[paper]` config.
 - Tes: tests/unit/walkforward (4), tests/unit/paper (8 daemon+report, 6 fault injection); suite penuh 1302 passed, 16 deselected. Bukan bukti profit; semua data sintetis.
 - Terbuka: daemon belum punya CLI yang menyambungkan CandleService+API publik (tanpa jaringan di sandbox); runner ML/flexible untuk walk-forward belum dirangkai pada data riil; mutation check tidak dijalankan.
+
+## 2026-12-09 — M8a/M8b/M8c
+- Baru: `aate.live` (guard: HaltController/GuardedGateway/ShadowGateway/arming_phrase; monitor: HaltMonitor; daemon: LiveDaemon + LiveStartRefused; runner: assemble_live; cli: run/halt/resume/status/show-arming), `[pilot]` config, `TradingLoop(entry_gate=, last_context)`, `build_stack(live_orders_enabled=, entry_gate=)`, ADR-028.
+- Tes: tests/unit/live (34); `pytest` penuh 1336 passed, 16 deselected; ruff + mypy bersih untuk live/paper/orchestration/config. 5 pelanggaran terarah (halt/whitelist/cap diabaikan, halt membatalkan exit, start tidak pernah menolak) semuanya ditangkap tes.
+- Terbuka: tidak diuji ke Indodax riil (tanpa jaringan/API key); CLI `_run` hanya diuji lewat `check_arming`/assemble dengan fake; counter halt in-memory; slippage entry tidak terukur (limit BUY); M8d (monitoring/laporan) dan M8e (runbook, checklist key) belum dikerjakan.

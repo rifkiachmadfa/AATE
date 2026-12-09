@@ -197,3 +197,21 @@ participation_rate = "0.1"
 exit_slippage_bps = "10"
 quantity_tolerance = "0.00000001"
 max_candle_age_seconds = "1800"
+
+# M8a-c controlled live pilot. Every value is REQUIRED when the section is present; limits are
+# fixed BEFORE the pilot starts. ALL VALUES ARE HYPOTHESES. Requires [execution], [risk], [paper],
+# [market_data]. `python -m aate.live run` is SHADOW unless `--live --arm "<show-arming phrase>"`
+# is given AND execution.live_orders_enabled = true.
+[pilot]
+pairs = ["btc_idr"]                  # whitelist; IDR pairs only
+allocation_cap_quote = "300000"      # IDR: max notional of open entries at any time
+max_order_notional_quote = "150000"  # IDR: max notional of a single BUY
+max_entries_per_day = 2              # must be <= risk.entries_hard_cap
+state_dir = "data/live"              # SQLite files, halt.json, shadow_orders.jsonl
+max_candle_age_seconds = "1800"
+tick_margin_seconds = "20"           # tick this long after every 15m close
+max_unclean_ticks = 2                # consecutive unclean reconciliations -> halt
+max_api_error_ticks = 3              # consecutive refresh/account failures -> halt
+max_stale_ticks = 3                  # consecutive ticks with every pilot pair stale -> halt
+slippage_tolerance_bps = "20"        # added to paper.exit_slippage_bps
+fee_tolerance_percent = "0.05"       # added to fees.taker_fee_percent

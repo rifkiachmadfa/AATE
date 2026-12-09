@@ -4,7 +4,7 @@ Same ``TradingLoop`` as the backtest (M7d); only the stores differ (files, not `
 The exchange side is whatever ``gateway`` is: ``SimulatedGateway`` in paper mode.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -17,11 +17,11 @@ from aate.domain.errors import ConfigError, DataValidationError
 from aate.domain.market import Pair, PairRules
 from aate.exchange.order_gateway import OrderGateway
 from aate.exchange.private_source import PrivateReadSource
+from aate.exchange.timing import WallClock
 from aate.execution import ExecutionManager, OrderLedger, PositionManager, SqliteExecutionStore
 from aate.orchestration import Journal, MarketView, MlAdvisor, TradingLoop
 from aate.reconciliation.reconciler import Reconciler
 from aate.risk import RiskEngine
-from aate.simulation import SimClock
 from aate.strategy import (
     AdaptiveEntryEvaluator,
     EntryEvaluator,
@@ -60,12 +60,14 @@ def build_stack(
     pairs: Sequence[Pair],
     market: MarketView,
     exchange: Exchange,
-    clock: SimClock,
+    clock: WallClock,
     state_dir: Path,
     settings: StackSettings,
     journal: Journal,
     first_run_at: datetime,
     ml: MlAdvisor | None = None,
+    live_orders_enabled: bool = True,
+    entry_gate: Callable[[], str | None] | None = None,
 ) -> Stack:
     """Open (or re-open) every store under ``state_dir``. Re-opening is a restart: nothing is
     re-initialized, and the caller then runs ``positions.recover`` before the first tick."""
@@ -87,7 +89,8 @@ def build_stack(
         if "already initialized" not in str(exc):
             raise  # any other store failure is real; only a restart is expected here
     reconciler = Reconciler(exchange, wall_clock=clock)
-    exec_cfg = app.execution.model_copy(update={"live_orders_enabled": True})  # simulated only
+    # Paper keeps the default True (simulated exchange). M8 passes the real, armed decision.
+    exec_cfg = app.execution.model_copy(update={"live_orders_enabled": live_orders_enabled})
     store = SqliteExecutionStore(state_dir / "execution.db")
     execution = ExecutionManager(
         exchange,
@@ -130,6 +133,7 @@ def build_stack(
         window_candles=window,
         journal=journal,
         ml=ml,
+        entry_gate=entry_gate,
     )
     return Stack(loop, execution, positions, tracker, reconciler)
 

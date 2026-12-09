@@ -12,7 +12,7 @@ Every pair gets a journal line (regime, selector reason, model version, reject r
 """
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -73,6 +73,7 @@ class TradingLoop:
         window_candles: int,
         journal: Journal,
         ml: MlAdvisor | None = None,
+        entry_gate: Callable[[], str | None] | None = None,
     ) -> None:
         self._pairs = tuple(sorted(pairs, key=lambda p: p.id))  # fixed order: deterministic
         self._rules = rules
@@ -92,6 +93,10 @@ class TradingLoop:
         self._window = window_candles
         self._journal = journal
         self._ml = ml
+        # M8c: returns a reason to block ALL new entries this tick (halt), else None. Protection
+        # and reconciliation are unaffected. An exception from the gate blocks entries too.
+        self._entry_gate = entry_gate
+        self.last_context: RiskContext | None = None  # newest successful risk context (monitor)
         self._previous: dict[Pair, RegimeResult] = {}
 
     # ------------------------------------------------------------------ the tick
@@ -104,7 +109,10 @@ class TradingLoop:
 
         blocked: str | None = None
         ctx: RiskContext | None = None
-        if not clean:
+        gate = self._gate()
+        if gate is not None:
+            blocked = gate
+        elif not clean:
             blocked = "reconciliation is not clean"
         else:
             ctx, blocked = self._context(now, books, clean)
@@ -135,6 +143,14 @@ class TradingLoop:
         return record
 
     # ------------------------------------------------------------------ protection / state
+
+    def _gate(self) -> str | None:
+        if self._entry_gate is None:
+            return None
+        try:
+            return self._entry_gate()
+        except Exception as exc:  # noqa: BLE001 - an unreadable halt state fails closed
+            return f"entry gate failed: {type(exc).__name__}"
 
     def _books(self, now: datetime) -> dict[str, OrderBook]:
         found: dict[str, OrderBook] = {}
@@ -203,6 +219,8 @@ class TradingLoop:
             self._positions.risk_inputs(self._tracker_day(snapshot)),
             reconciliation_clean=clean,
         )
+        if result.context is not None:
+            self.last_context = result.context
         return result.context, result.blocked_reason
 
     @staticmethod

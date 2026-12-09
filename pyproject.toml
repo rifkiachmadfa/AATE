@@ -26,6 +26,9 @@ dev = [
     "mypy>=1.10",
 ]
 
+[project.scripts]
+aate-live = "aate.live.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
