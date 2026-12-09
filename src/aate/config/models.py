@@ -486,6 +486,22 @@ class ExecutionConfig(ConfigModel):
     exit_price_buffer_bps: BpsDec  # exit limit sell is placed this far BELOW the best bid
 
 
+class PaperConfig(ConfigModel):
+    """Paper-trading run (M7f). Optional section; when present every value is REQUIRED (ADR-006).
+    The observation window and minimum trade count are fixed HERE, before any result exists, so
+    the pass/fail question cannot be adjusted after seeing numbers. ALL VALUES ARE HYPOTHESES.
+    """
+
+    observation_days: int = Field(gt=0)
+    min_closed_trades: int = Field(gt=0)
+    state_dir: str = Field(min_length=1)  # SQLite files and simulated-exchange state
+    initial_capital: PositiveDec  # IDR, simulated balance
+    participation_rate: PositiveDec  # share of candle volume fillable per candle, (0, 1]
+    exit_slippage_bps: NonNegDec  # used by the accounting tracker to value open holdings
+    quantity_tolerance: NonNegDec
+    max_candle_age_seconds: PositiveDec  # newest closed 15m candle older than this: no entries
+
+
 class LoggingConfig(ConfigModel):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     json_output: bool = True
@@ -508,6 +524,7 @@ class AppConfig(ConfigModel):
     risk: RiskConfig | None = None
     exits: ExitConfig | None = None
     execution: ExecutionConfig | None = None
+    paper: PaperConfig | None = None
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
 
     @field_validator("config_version")

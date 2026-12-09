@@ -36,7 +36,7 @@ from aate.domain.types import NonNegDec, PositiveDec
 from aate.execution import ExecutionManager, OrderLedger, PositionManager, SqliteExecutionStore
 from aate.execution.positions import Position, PositionState
 from aate.marketdata.store import CandleStore
-from aate.orchestration import MemoryJournal, Outcome, TickRecord, TradingLoop
+from aate.orchestration import MemoryJournal, MlAdvisor, Outcome, TickRecord, TradingLoop
 from aate.reconciliation.reconciler import Reconciler
 from aate.risk import RiskEngine
 from aate.simulation import SimClock, SimulatedGateway, SimulationConfig
@@ -81,6 +81,8 @@ class BacktestSetup:
     # Research mode (ADR-026): treat `candidate` strategies as eligible for THIS run only. The
     # result is flagged and is never validation evidence; live code has no such switch.
     research_candidates: bool = False
+    # Advisory ML (M7e comparison). None = rule-only. It can only veto/block (ADR-022).
+    ml: MlAdvisor | None = None
 
 
 class TradeResult(DomainModel):
@@ -180,6 +182,7 @@ def _config_hash(setup: BacktestSetup) -> str:
         json.dumps({k: v.model_dump(mode="json") for k, v in sorted(setup.rules.items())}),
         json.dumps([p.id for p in sorted(setup.pairs, key=lambda p: p.id)]),
         f"research={setup.research_candidates}",
+        f"ml={None if setup.ml is None else setup.ml.model_version}",
         setup.start.isoformat(),
         setup.end.isoformat(),
     ]
@@ -285,6 +288,7 @@ def run_backtest(setup: BacktestSetup) -> BacktestResult:
         exit_config=app.exits,
         window_candles=window,
         journal=journal,
+        ml=setup.ml,
     )
 
     equity: list[Decimal] = []

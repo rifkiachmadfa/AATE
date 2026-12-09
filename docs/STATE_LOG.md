@@ -53,3 +53,8 @@ Added aate.accounting (tracker, SQLite store, RiskContext builder) and aate.simu
 - Baru: `src/aate/orchestration` (TradingLoop.step, jurnal per tick), `src/aate/backtest` (StoreMarketView, run_backtest, metrik + hash config/data/hasil).
 - Tes: `pytest tests/unit/orchestration tests/unit/backtest` = 8 passed; suite penuh 1284 passed, 16 deselected.
 - Catatan: `ruff check .` 1 temuan I001 lama di tests/unit/simulation/test_simulated_gateway.py (M7b); `mypy src` penuh gagal di stub numpy (versi Python), bukan di kode proyek.
+
+## 2026-12-09 — M7e/M7f/M7g
+- Baru: `aate.walkforward` (windows, compare/gate), `aate.paper` (stack file-backed, daemon, SqliteJournal, LiveMarketView, report), `SimulatedGateway.export_state/import_state`, `BacktestSetup.ml`, `[paper]` config.
+- Tes: tests/unit/walkforward (4), tests/unit/paper (8 daemon+report, 6 fault injection); suite penuh 1302 passed, 16 deselected. Bukan bukti profit; semua data sintetis.
+- Terbuka: daemon belum punya CLI yang menyambungkan CandleService+API publik (tanpa jaringan di sandbox); runner ML/flexible untuk walk-forward belum dirangkai pada data riil; mutation check tidak dijalankan.

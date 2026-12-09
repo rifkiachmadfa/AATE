@@ -18,6 +18,7 @@ Candle volume is ASSUMED to be in base units; confirm against live data before t
 fill sizes.
 """
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -294,6 +295,52 @@ class SimulatedGateway:
         return FillsSnapshot(fills=tuple(rows[:limit] if limit else rows), truncated=truncated)
 
     # ------------------------------------------------------------ internals
+
+    # ------------------------------------------------------------ persistence (paper restarts)
+
+    def export_state(self) -> str:
+        """Exchange-side state as JSON, so a paper daemon restart does not erase the simulated
+        exchange. Scripted faults are test-only and are not persisted."""
+        recs = [
+            {
+                "seq": r.seq, "order_id": r.order_id, "client_order_id": r.client_order_id,
+                "pair": r.pair.id, "side": r.side.value, "price": str(r.price),
+                "quantity": str(r.quantity), "created_at": r.created_at.isoformat(),
+                "updated_at": r.updated_at.isoformat(), "filled": str(r.filled),
+                "status": r.status.value, "vanished": r.vanished,
+            }
+            for r in self._recs
+        ]  # fmt: skip
+        return json.dumps(
+            {
+                "bal": {c: [str(a), str(h)] for c, (a, h) in sorted(self._bal.items())},
+                "recs": recs,
+                "fills": [f.model_dump_json() for f in self._fills],
+                "quotes": {p.id: [str(b), str(a)] for p, (b, a) in self._quotes.items()},
+            }
+        )
+
+    def import_state(self, text: str) -> None:
+        """Replace this gateway's state with an earlier ``export_state`` (restart recovery)."""
+        raw = json.loads(text)
+        self._bal = {c: [Decimal(a), Decimal(h)] for c, (a, h) in raw["bal"].items()}
+        self._recs = [
+            _Rec(
+                seq=r["seq"], order_id=r["order_id"], client_order_id=r["client_order_id"],
+                pair=Pair.parse(r["pair"]), side=Side(r["side"]), price=Decimal(r["price"]),
+                quantity=Decimal(r["quantity"]),
+                created_at=datetime.fromisoformat(r["created_at"]),
+                updated_at=datetime.fromisoformat(r["updated_at"]),
+                filled=Decimal(r["filled"]), status=OrderStatus(r["status"]),
+                vanished=r["vanished"],
+            )
+            for r in raw["recs"]
+        ]  # fmt: skip
+        self._by_client = {r.client_order_id: r for r in self._recs}
+        self._fills = [Fill.model_validate_json(f) for f in raw["fills"]]
+        self._quotes = {
+            Pair.parse(k): (Decimal(b), Decimal(a)) for k, (b, a) in raw["quotes"].items()
+        }
 
     def _take(self, op: Op) -> FaultKind | None:
         queue = self._faults[op]
