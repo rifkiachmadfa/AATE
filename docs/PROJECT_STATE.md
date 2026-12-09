@@ -14,7 +14,7 @@ Keputusan terkunci: adaptive selection, flexible target, AI/ML advisory awal. De
 | M4 Early AI/ML | M4a-f implemented (dataset -> label -> purged split -> trained model); modul terpisah, belum sign-off | 019 | Hanya data sintetis/random-walk; belum ada data riil, tidak ada klaim edge. `aate.ml` belum dipakai alur trading (integrasi = M5). Regime model masih split berbasis baris. |
 | M5 Adaptive framework | M5a registry, M5b selector, M5c adaptive evaluator + ML veto implemented; belum sign-off | 020-022 | Trend-Pullback `candidate` (bukan validated); belum dipanggil orkestrator (M7); ambang = hipotesis; penalti anomali & ML regime belum dipakai. |
 | M6 Flexible exits | M6a target, M6b rules, M6c replay offline, M6d trailing/time di PositionManager (off by default, live hanya `validated`) implemented; belum sign-off | 023-025 | Ambang = hipotesis; replay baru diuji dengan data sintetis, belum data riil; belum dipanggil alur trading; trailing/time off by default, live hanya `validated`. |
-| M7 Backtest/paper | Belum diverifikasi | - | Scheduler/orkestrasi, start-of-day equity & PnL. |
+| M7 Backtest/paper | M7a akuntansi (`aate.accounting`) dan M7b `SimulatedGateway` (`aate.simulation`) implemented; M7c-g belum | - | Batas hari = parameter wajib (UTC vs WIB BELUM diputuskan). Fill model & participation_rate = hipotesis; belum ada data riil. |
 | M8 Live pilot | Belum dimulai | - | |
 
 ## Verifikasi terakhir

@@ -45,3 +45,6 @@ Tambah exits.replay/report/compare (CLI), ADR-024. Smoke CLI pada SQLite sinteti
 
 ## 2026-12-09 M6d (di atas m6c-wip)
 PositionManager: exit_rules, high_water/opened_at/initial_stop_price, stop hanya naik, TRAILING_STOP/TIME_STOP. ADR-025. Tes: tests/unit/execution/test_execution_trailing.py.
+
+## 2026-12-09 M7a+M7b
+Added aate.accounting (tracker, SQLite store, RiskContext builder) and aate.simulation (SimulatedGateway, faults). Tests: tests/unit/accounting, tests/unit/simulation; ruff+mypy clean.
