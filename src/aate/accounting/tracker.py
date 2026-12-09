@@ -40,6 +40,9 @@ SignedDec = Annotated[Decimal, BeforeValidator(to_decimal)]
 _ZERO = Decimal(0)
 
 
+WIB_OFFSET_MINUTES = 420  # Asia/Jakarta, no DST: the trading day runs 00:00-24:00 WIB (ADR-026)
+
+
 class DayBoundary:
     """Maps an instant to its trading day for a fixed UTC offset (WIB = 420, UTC = 0)."""
 

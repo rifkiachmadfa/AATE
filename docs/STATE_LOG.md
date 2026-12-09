@@ -48,3 +48,8 @@ PositionManager: exit_rules, high_water/opened_at/initial_stop_price, stop hanya
 
 ## 2026-12-09 M7a+M7b
 Added aate.accounting (tracker, SQLite store, RiskContext builder) and aate.simulation (SimulatedGateway, faults). Tests: tests/unit/accounting, tests/unit/simulation; ruff+mypy clean.
+
+## 2026-12-09 — M7c/M7d
+- Baru: `src/aate/orchestration` (TradingLoop.step, jurnal per tick), `src/aate/backtest` (StoreMarketView, run_backtest, metrik + hash config/data/hasil).
+- Tes: `pytest tests/unit/orchestration tests/unit/backtest` = 8 passed; suite penuh 1284 passed, 16 deselected.
+- Catatan: `ruff check .` 1 temuan I001 lama di tests/unit/simulation/test_simulated_gateway.py (M7b); `mypy src` penuh gagal di stub numpy (versi Python), bukan di kode proyek.

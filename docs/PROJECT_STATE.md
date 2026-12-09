@@ -14,12 +14,12 @@ Keputusan terkunci: adaptive selection, flexible target, AI/ML advisory awal. De
 | M4 Early AI/ML | M4a-f implemented (dataset -> label -> purged split -> trained model); modul terpisah, belum sign-off | 019 | Hanya data sintetis/random-walk; belum ada data riil, tidak ada klaim edge. `aate.ml` belum dipakai alur trading (integrasi = M5). Regime model masih split berbasis baris. |
 | M5 Adaptive framework | M5a registry, M5b selector, M5c adaptive evaluator + ML veto implemented; belum sign-off | 020-022 | Trend-Pullback `candidate` (bukan validated); belum dipanggil orkestrator (M7); ambang = hipotesis; penalti anomali & ML regime belum dipakai. |
 | M6 Flexible exits | M6a target, M6b rules, M6c replay offline, M6d trailing/time di PositionManager (off by default, live hanya `validated`) implemented; belum sign-off | 023-025 | Ambang = hipotesis; replay baru diuji dengan data sintetis, belum data riil; belum dipanggil alur trading; trailing/time off by default, live hanya `validated`. |
-| M7 Backtest/paper | M7a akuntansi (`aate.accounting`) dan M7b `SimulatedGateway` (`aate.simulation`) implemented; M7c-g belum | - | Batas hari = parameter wajib (UTC vs WIB BELUM diputuskan). Fill model & participation_rate = hipotesis; belum ada data riil. |
+| M7 Backtest/paper | M7a akuntansi, M7b `SimulatedGateway`, M7c `TradingLoop.step` (`aate.orchestration`), M7d backtest end-to-end (`aate.backtest`) implemented; M7e-g belum | - | Batas hari = WIB (ADR-026); backtest `research_candidates` hanya untuk riset, bukan bukti validasi. Fill model, participation_rate, spread/depth sintetis = hipotesis; belum ada data riil. |
 | M8 Live pilot | Belum dimulai | - | |
 
 ## Verifikasi terakhir
 M6a/M6b: lihat docs/STATE_LOG.md (2026-12-09), di atas commit e924825.
-`pytest`: 1176 passed, 16 deselected (integration); `ruff check .` bersih; `mypy src` bersih (71 file); 2026-12-09, di atas commit 379f940 + patch M4 fix.
+`pytest`: 1284 passed, 16 deselected; mypy bersih untuk orchestration+backtest; 2026-12-09, di atas commit 6b0df92 + patch M7c/M7d (belum di-commit).
 Sandbox tidak punya akses jaringan ke indodax.com dan tidak ada API key.
 
 ## Gap terbuka (M3)
