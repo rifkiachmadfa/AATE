@@ -129,7 +129,7 @@ class HaltMonitor:
         target exits). Entry slippage is not measurable: a limit BUY cannot fill above its limit."""
         by_id = {o.client_order_id: o for o in orders}
         for position in positions:
-            if position.exit_reason in (None, ExitReason.TIME_STOP):
+            if position.exit_reason in (None, ExitReason.TIME_STOP, ExitReason.MANUAL):
                 continue
             reference = (
                 position.target_price

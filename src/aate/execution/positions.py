@@ -55,6 +55,7 @@ class ExitReason(StrEnum):
     TARGET = "target"
     TRAILING_STOP = "trailing_stop"  # a stop raised by the trailing rule (M6d)
     TIME_STOP = "time_stop"  # the time-stop rule (M6d)
+    MANUAL = "manual"  # closed by hand on the exchange, adopted by `adopt-manual-close` (M8f)
 
 
 class Position(DomainModel):

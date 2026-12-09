@@ -144,7 +144,7 @@ def _exit_shortfalls_bps(
     monitor: stop for stop exits, target for target exits; time stops have no reference)."""
     out: list[Decimal] = []
     for p in positions:
-        if p.exit_reason in (None, ExitReason.TIME_STOP) or p.closed_at is None:
+        if p.exit_reason in (None, ExitReason.TIME_STOP, ExitReason.MANUAL) or p.closed_at is None:
             continue
         if day_of(p.closed_at) != day:
             continue

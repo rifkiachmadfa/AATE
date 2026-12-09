@@ -36,7 +36,11 @@ tiga izin: **view** (info akun, riwayat, open orders), **trade** (trade, cancel)
 - [ ] Log: secret terdaftar di redactor saat `python -m aate.live run`; tetap jangan menempel
       log mentah ke tempat publik.
 
+- [ ] Token bot Telegram dan password SMTP (`AATE_NOTIFY_*`) diperlakukan sebagai secret yang sama
+      (bagian C); bot Telegram khusus alert, bukan bot lain.
+
 ## D. Verifikasi sebelum pilot
+- [ ] `heartbeat --notify` diuji dengan bot mati: pesan CRITICAL tiba di Telegram/email.
 - [ ] Jalankan `python -m aate.live run --config ...` (shadow). Start-up check harus lolos.
 - [ ] Start-up **menolak** key yang melaporkan izin withdraw (`assert_no_withdraw_permission`) dan,
       di mode live, key tanpa Spot Trading. Jangan mengandalkan ini sebagai satu-satunya

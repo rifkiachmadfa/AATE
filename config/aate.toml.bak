@@ -1,0 +1,187 @@
+# AATE configuration example. Copy to config/aate.toml and edit.
+# Do NOT put API keys or secrets in this file; use environment variables (see .env.example).
+# Unknown keys are rejected, so a stray secret here makes startup fail.
+
+config_version = 1
+
+[exchange]
+base_url = "https://indodax.com"
+timeout_seconds = 10
+# Value taken from the public API documentation at time of writing; verify against current official docs.
+public_rate_limit_per_minute = 180
+# Quotes whose exchange timestamp differs from local UTC by more than this are rejected as stale.
+# Initial hypothesis, not optimized; validate in paper trading.
+max_quote_age_seconds = 15
+
+[fees]
+# REQUIRED. Replace with the current Indodax fee schedule that applies to your account.
+# Percent units: 0.30 means 0.30%. There are intentionally no defaults.
+# Leaving CHANGE_ME makes startup fail.
+maker_fee_percent = "0.3211"
+taker_fee_percent = "0.4211"
+
+[private_exchange]
+# OPTIONAL section: read-only private API (Indodax Trade API v2). Omit it for public-data-only mode.
+# Requires a dedicated TAPI v2 key (created at https://indodax.com/trade_api); legacy keys do not work.
+# Permissions: View + Spot Trading only. NEVER enable withdrawal; the reconciler aborts if it is on.
+# Every value below is REQUIRED when the section is present. Verify against the current official docs.
+base_url = "https://api.indodax.com"
+timeout_seconds = 10
+# Docs state 300 requests/minute per IP for these endpoints; 120 leaves headroom. Not optimized.
+rate_limit_per_minute = 120
+# Validity window of each signed request (ms). Local safety cap, max 60000.
+recv_window_ms = 5000
+# History endpoints: maximum queried interval and page size per the official docs.
+max_history_range_days = 7
+max_history_limit = 1000
+
+[market_data]
+# OPTIONAL section (M1): local SQLite candle history. Every value is REQUIRED when present.
+# The file is git-ignored (data/). Closed candles only are stored.
+history_db_path = "data/history.sqlite"
+# Cap per request; set to the current exchange limit or lower. Verify with `pytest -m integration`.
+max_candles_per_request = 500
+# Candles fetched on first sync; also the furthest back an interrupted sync resumes from.
+history_lookback_candles = 500
+
+[universe]
+# OPTIONAL section (M1): liquidity filters. Every value is REQUIRED when present.
+# ALL VALUES ARE INITIAL HYPOTHESES (not optimized). Validate in backtest and paper trading.
+min_volume_quote_24h = 1000000000   # IDR traded in the last 24h
+max_spread_bps = 25                 # 25 bp = 0.25% of mid price
+reference_notional = 300000         # IDR; hypothetical order size for depth/slippage checks
+depth_band_bps = 50                 # depth measured within +/-0.50% of mid
+min_depth_multiple = 5              # quote depth inside the band >= 5x reference_notional
+max_slippage_bps = 20               # vs best price, for a fill of reference_notional
+max_order_book_age_seconds = 10
+
+[features]
+# OPTIONAL section (M2a): indicator parameters. Every value is REQUIRED when present.
+# ALL VALUES ARE INITIAL HYPOTHESES (not optimized). Validate in backtest and paper trading.
+# Periods are in candles and apply to every timeframe (15m, 1h, 4h). They must fit
+# market_data.history_lookback_candles on all three (checked at startup); 500 candles is only
+# about 5 days on 15m but about 83 days on 4h.
+ema_fast_period = 20
+ema_slow_period = 50
+atr_period = 14
+adx_period = 14
+rsi_period = 14
+# Rolling VWAP over the last N hours of closed candles (no daily anchor).
+vwap_window_hours = 24
+volume_period = 20
+obv_period = 20
+swing_left = 3
+swing_right = 3
+volatility_percentile_lookback = 100
+# Extra warm-up for recursive indicators (EMA/ATR/RSI/ADX), in multiples of their period.
+warmup_multiple = 3
+
+[regime]
+# OPTIONAL section (M2b): rule-based regime detector. Requires [features]. Every value is
+# REQUIRED when present. ALL VALUES ARE INITIAL HYPOTHESES (not optimized).
+# ABNORMAL triggers (newest closed 15m candle and the live order book):
+abnormal_volume_ratio = 5          # volume / mean of previous volume_period candles
+abnormal_jump_atr = 4              # newest true range / ATR before that candle
+abnormal_spread_bps = 100          # absolute spread ceiling
+abnormal_spread_multiple = 3       # spread / baseline spread (only if a baseline is supplied)
+max_spread_age_seconds = 10        # order book freshness tolerance (either direction)
+# HIGH_VOLATILITY (either condition on the 15m or the 1h snapshot):
+high_vol_percentile = 90
+high_vol_atr_pct = 0.02            # ATR / close as a fraction
+# Trend / range from ADX on 1h and 4h; between the two values the evidence is ambiguous.
+trend_adx_min = 25
+range_adx_max = 20
+
+[trend_pullback]
+# OPTIONAL section (M2c): Trend-Pullback long. Requires [features], [regime] and [reentry]. Every
+# value is REQUIRED when present. ALL VALUES ARE INITIAL HYPOTHESES (not optimized, not shown to
+# be profitable). Counts are 15m candles. Indicator periods are in [features]; the minimum ADX of
+# the 1h/4h trend is regime.trend_adx_min.
+impulse_lookback_candles = 48       # 12h: window searched for the impulse high
+pullback_max_candles = 16           # 4h: longest accepted pullback
+min_pullback_depth_atr = 1.0        # (impulse high - pullback low) / ATR
+max_pullback_depth_atr = 4.0
+value_zone_break_atr = 0.5          # no close further than this below the slow EMA
+max_extension_ema_atr = 1.0         # anti-FOMO: newest close above fast EMA
+max_extension_vwap_atr = 3.0        # anti-FOMO: newest close above rolling VWAP
+invalidation_buffer_atr = 0.5       # invalidation = pullback low - buffer
+setup_valid_candles = 2             # from the close of the confirmation candle
+
+[reentry]
+# OPTIONAL section (M2c): persistent re-entry lock. Every value is REQUIRED when present.
+# Separate SQLite file (never the candle history). A new or deleted file blocks all entries
+# until it is explicitly initialized. Cooldowns are HYPOTHESES, in 15m candles.
+state_db_path = "data/strategy_state.sqlite"
+stop_out_cooldown_candles = 8       # 2h
+abnormal_cooldown_candles = 8       # 2h
+
+[[strategy_registry.strategies]]
+# OPTIONAL section (M5a). Only status = "validated" strategies can be selected; "candidate"
+# means the Selector WAITs. Trend-Pullback has NOT been validated: promote it only with a
+# reproducible walk-forward/paper result referenced in evidence_ref (and an ADR).
+id = "trend_pullback"
+version = "1"
+status = "candidate"
+regimes = ["TREND_UP"]
+
+[selector]
+# OPTIONAL section (M5b): Strategy Selector hysteresis. Every value is REQUIRED when present.
+# Requires [regime] and [strategy_registry]; its own SQLite file. ALL VALUES ARE HYPOTHESES.
+# Leaving a strategy is immediate; activating one needs persistence, score and cooldown.
+state_db_path = "data/selector_state.sqlite"
+min_persistence_candles = 4         # consecutive 15m candles with the same regime label
+min_regime_score = 0.5              # heuristic regime score, NOT a probability
+switch_cooldown_candles = 8         # 15m candles after a strategy was deactivated (2h)
+
+[ml_gate]
+# OPTIONAL section (M5c): how advisory ML may RESTRICT a setup. Every value is REQUIRED when
+# present. ALL VALUES ARE HYPOTHESES. ML can only veto/block; it never enables or loosens anything.
+entry_quality_veto_below = 0.4      # calibrated entry-quality advice below this vetoes the setup
+anomaly_penalty_start = 0.5         # reserved for the Risk Engine penalty (not consumed yet)
+anomaly_block_at = 0.8              # anomaly score at or above this blocks the setup
+block_on_ood = true                 # out-of-distribution input is treated as anomalous
+
+[risk]
+# OPTIONAL section (M3a): Risk Engine limits. Every value is REQUIRED when present.
+# ALL VALUES ARE INITIAL HYPOTHESES (not optimized). Validate in backtest and paper trading.
+# Never loosen automatically based on model confidence.
+risk_per_trade_percent = 0.5        # of current equity, at the stop, net of costs
+max_open_risk_percent = 1.0         # aggregate across open positions and pending entries
+max_concurrent_positions = 2
+entries_soft_target = 3             # per day; above it the higher reward:risk below applies
+entries_hard_cap = 5                # per day; absolute
+daily_loss_limit_percent = 2.0      # of start-of-day equity; realized + unrealized, net of fees
+min_net_reward_risk = 1.5           # after estimated fees, spread and slippage
+min_net_reward_risk_above_soft = 2.0
+max_spread_bps = 25                 # ceiling on the quoted spread
+max_slippage_bps = 20               # ceiling on the caller's slippage estimates
+
+[exits]
+# OPTIONAL section (M6a/M6b): flexible exit engine. Target values are REQUIRED when present.
+# ALL VALUES ARE HYPOTHESES (not optimized). Validate in backtest/walk-forward before relying on them.
+resistance_buffer_atr = 0.25        # structure target = nearest resistance minus this x 15m ATR
+volatility_reach_atr = 1.5          # volatility target = entry + this x 1h ATR
+# Trailing stop and time stop are OFF unless a subsection exists. Live runs them only when
+# status = "validated" (needs evidence_ref to a walk-forward result); candidates are backtest-only.
+# [exits.trailing]
+# status = "candidate"
+# activation_r = 1.0                # trailing starts once the high-water mark is 1R in profit
+# trail_atr = 2.0                   # stop = high-water mark minus 2 x 15m ATR; it can only rise
+# [exits.time_stop]
+# status = "candidate"
+# max_candles = 16                  # 16 x 15m = 4h
+
+[execution]
+# OPTIONAL section (M3c/M3d): Execution Manager and Position Manager. Requires [private_exchange],
+# [reentry] and [risk]. Every value is REQUIRED when present. Numeric values are HYPOTHESES.
+# live_orders_enabled is the master switch for REAL orders; keep false until the paper-trading gate.
+live_orders_enabled = false
+state_db_path = "data/execution_state.sqlite"   # orders + positions; its own SQLite file
+max_ask_drift_atr = 0.5             # live ask may exceed the setup's confirmation close by this
+max_book_age_seconds = 5            # order book used for the pre-submit check
+order_timeout_seconds = 120         # a resting order older than this is cancelled
+exit_price_buffer_bps = 30          # exit limit sell is placed this far below the best bid
+
+[logging]
+level = "INFO"
+json_output = true

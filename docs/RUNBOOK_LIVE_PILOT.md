@@ -27,11 +27,20 @@ jaringan dan tanpa API key). Semua ambang adalah hipotesis. Strategi Trend-Pullb
 | `status` | status halt + heartbeat |
 | `halt --reason "..."` | kill switch manual (juga saat bot mati) |
 | `resume` | satu-satunya cara menghapus halt |
-| `heartbeat` | watchdog: exit 0 hidup, **4** hilang/tidak terbaca/basi/bertanggal masa depan |
+| `heartbeat [--notify]` | watchdog: exit 0 hidup, **4** hilang/tidak terbaca/basi/bertanggal masa depan; `--notify` juga mengirim alert CRITICAL ke Telegram/email |
+| `evaluate [--start-day YYYY-MM-DD]` | evaluator kriteria pilot (baca-saja): exit 0 SUCCESS, 5 RUNNING, 6 REVIEW_REQUIRED, 7 INCONCLUSIVE, 8 ABORT |
+| `adopt-manual-close --reason "..." [--confirm]` | adopsi penutupan manual (dry-run tanpa `--confirm`; bot harus mati; lihat R3) |
 
 Exit code `run`: 3 = start ditolak (alasan di stderr), 2 = error config/argumen.
-Pasang `heartbeat` di cron/systemd timer pihak luar (batas basi = `heartbeat_stale_seconds`) dan
-beri notifikasi pada exit non-nol. Notifikasi lain: tambahkan `AlertSink` sendiri, atau pantau `alerts.jsonl`.
+Pasang `heartbeat --notify` di cron/systemd timer pihak luar (batas basi = `heartbeat_stale_seconds`).
+
+**Notifikasi jaringan (M8f).** Isi lewat environment/`.env` (bukan config): `AATE_NOTIFY_TELEGRAM_BOT_TOKEN` +
+`AATE_NOTIFY_TELEGRAM_CHAT_ID`, dan/atau `AATE_NOTIFY_SMTP_HOST`, `_SMTP_PORT` (587, STARTTLS),
+`_SMTP_USER`, `_SMTP_PASSWORD`, `_MAIL_FROM`, `_MAIL_TO`; `AATE_NOTIFY_MIN_SEVERITY` (default `warning`).
+Channel setengah terisi = start/`heartbeat --notify` error. Pengiriman berjalan di thread latar dan
+tidak pernah menunda tick; kegagalan kirim hanya tercatat (`ops_errors`/log), `alerts.jsonl` tetap
+sumber kebenaran. Uji sekali sebelum pilot: `AATE_NOTIFY_*` terisi, jalankan `heartbeat --notify`
+dengan bot mati dan pastikan pesan tiba.
 
 ## 2. Gate sebelum pilot (semua harus terpenuhi dan dicatat)
 - [ ] Sign-off pemilik untuk M0-M7; paper `COMPLETE` (jendela dan jumlah trade dari `[paper]`);
@@ -70,7 +79,9 @@ beri notifikasi pada exit non-nol. Notifikasi lain: tambahkan `AlertSink` sendir
 | `start_refused` | preflight menemukan isu | baca isu; jangan paksa; lihat bagian 3 |
 | `start_protect_only` | start HALTED dengan isu terbuka | posisi dilindungi, tidak ada entry; selesaikan isu |
 | `anomaly:*` (warning) | refresh gagal, akun tak terbaca, rekonsiliasi tidak bersih, semua pair basi, regime ABNORMAL | pantau; counter auto-halt mengambil alih jika berlanjut |
-| watchdog `heartbeat` exit 4 | proses mati/hang atau disk bermasalah | **segera** bagian 6 jika ada posisi terbuka |
+| watchdog `heartbeat` exit 4 (`watchdog_heartbeat_stale`) | proses mati/hang atau disk bermasalah | **segera** bagian 6 jika ada posisi terbuka |
+| `stopped_with_open_position` (critical) | runner berhenti saat ada posisi terbuka; **tidak terlindungi** | start ulang segera atau tutup manual (R2b) |
+| `manual_close_adopted` (warning) | `adopt-manual-close` dijalankan | baca `adoptions.jsonl`; bot HALTED sampai `resume` |
 
 ## 6. Rollback
 Urutan tingkat; mulai dari yang teringan yang cukup.
@@ -89,11 +100,18 @@ proteksi posisi tetap berjalan. Bot harus **tetap hidup** (mode live) selama ada
 **R3 — Matikan live / kembali ke shadow.** Hanya setelah R2 selesai (**tidak ada posisi riil**).
 1. Hentikan bot (SIGTERM/SIGINT; ia berhenti setelah tick; tidak membatalkan atau menutup apa pun).
 2. Set `execution.live_orders_enabled = false`; start tanpa `--live` (shadow) bila ingin lanjut mengamati.
-3. Penutupan manual di exchange tidak diketahui ledger lokal: start berikutnya kemungkinan
-   **ditolak** (state lokal != exchange). Itu perilaku fail-closed. Belum ada prosedur otomatis
-   "adopsi penutupan manual" (gap terbuka, belum diuji ke exchange riil). Opsi sementara jika
-   exchange benar-benar flat dan tanpa order: **pindahkan** (jangan hapus) isi `state_dir` ke arsip
-   audit, lalu mulai dari state bersih. Akibatnya baseline hari itu (equity awal hari/PnL) mulai ulang.
+3. Penutupan manual di exchange tidak diketahui ledger lokal: start berikutnya **ditolak**
+   (fail-closed). Gunakan `adopt-manual-close` (M8f), bukan mengarsipkan state:
+   1. Pastikan bot mati (heartbeat basi) dan exchange benar-benar flat: tidak ada order terbuka,
+      saldo aset pilot di bawah minimum order.
+   2. `python -m aate.live adopt-manual-close --config PATH --reason "jual manual @harga, jam"`
+      (dry-run: menampilkan posisi yang akan ditutup dan semua syarat yang gagal).
+   3. Ulangi dengan `--confirm`. Efek: backup `adopt_backups/execution_<waktu>.db`, posisi ditandai
+      CLOSED/`manual`, baris di `adoptions.jsonl`, alert, dan **HALT** (`manual:adopt`).
+   4. Start bot (preflight harus bersih), lalu `resume` sesuai bagian 7.
+   Batasan: PnL penjualan manual **tidak** masuk ledger/ringkasan harian; kunci re-entry tidak tahu
+   exit manual. Evaluator menandai pilot sebagai REVIEW_REQUIRED (tidak pernah SUCCESS otomatis)
+   dan menjumlahkan PnL tanpa penjualan itu; cocokkan dengan riwayat Indodax.
 
 **R4 — Darurat (dugaan key bocor, aktivitas tak dikenal).** Urutan: (1) revoke key di Indodax,
 (2) `halt`, (3) cek saldo/order/riwayat di Indodax, (4) tutup posisi manual (R2b),
@@ -133,6 +151,12 @@ tidak dijelaskan pada laporan harian; tidak ada selisih rekonsiliasi yang tidak 
 ada posisi terbuka tersisa di akhir. Pilot di bawah Rp1 juta tidak dapat membuktikan edge; ekspansi
 alokasi adalah keputusan terpisah dengan persetujuan pemilik dan ADR baru.
 
-Evaluasi dilakukan **manual** dari `reports/daily_*.md`, `day_summaries.json`, dan `alerts.jsonl`;
-belum ada evaluator otomatis (gap terbuka). Auto-halt menutup sebagian: kerugian harian, biaya,
-rekonsiliasi, API/data basi.
+Evaluasi: `python -m aate.live evaluate --config PATH` (M8f; baca-saja). Ia menghitung hari WIB sejak
+start live pertama (alert `started` dengan `mode=live`; atau `--start-day`), PnL bersih kumulatif
+dari `day_summaries.json`, halt otomatis dari `alerts.jsonl`, trade tertutup/posisi terbuka dari
+`execution.db`, hari `DEVIATION` di laporan harian, dan adopsi manual. Urutan: ABORT > RUNNING >
+INCONCLUSIVE > REVIEW_REQUIRED > SUCCESS. File hilang/tidak terbaca tidak pernah menghasilkan SUCCESS.
+**Tidak dapat dinilai program** (cek manual, dicetak di setiap keluaran): order di luar whitelist
+sampai exchange, selisih saldo/order yang dijelaskan, dugaan key bocor, penjelasan tiap hari
+DEVIATION. Izin withdraw terdeteksi hanya jika muncul di alert. Ringkasan harian hanya disimpan 60
+hari: jangan set `max_days` > 60.

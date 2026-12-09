@@ -31,7 +31,7 @@ from aate.live.guard import (
     open_entry_notional,
 )
 from aate.live.monitor import HaltMonitor
-from aate.live.ops import OpsMonitor
+from aate.live.ops import AlertSink, OpsMonitor
 from aate.marketdata.candles import CandleService
 from aate.marketdata.store import CandleStore
 from aate.orchestration import Journal, MlAdvisor, TickRecord
@@ -91,6 +91,7 @@ def assemble_live(
     registry: StrategyRegistry | None = None,
     journal: Journal | None = None,
     ml: MlAdvisor | None = None,
+    extra_sinks: Sequence[AlertSink] = (),
 ) -> LiveBundle:
     pilot, paper, md = app.pilot, app.paper, app.market_data
     if pilot is None or paper is None or md is None or app.execution is None:
@@ -183,6 +184,7 @@ def assemble_live(
             day=day,
             records_fn=_records_of(tick_journal),
             paper_records_fn=_paper_records(paper.state_dir),
+            extra_sinks=extra_sinks,
         ),
     )
     return LiveBundle(daemon, halt, guard, mode)

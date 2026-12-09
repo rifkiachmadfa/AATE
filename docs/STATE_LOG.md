@@ -66,3 +66,8 @@ Added aate.accounting (tracker, SQLite store, RiskContext builder) and aate.simu
 
 ## 2026-12-09 M8d-e
 Baru: `aate.live.ops` (OpsMonitor, heartbeat + `check_heartbeat`, `FileAlertSink`/`AlertSink`, `build_daily_report`), CLI `heartbeat`, `[pilot]` + `heartbeat_interval_seconds`/`heartbeat_stale_seconds`, `[pilot_criteria]` (arming hash, wajib untuk live), `docs/RUNBOOK_LIVE_PILOT.md`, `docs/CHECKLIST_API_KEY.md`, ADR-028 diperluas. Tes: `tests/unit/live/test_live_ops.py` (25 tes: heartbeat fail-closed, alert tepi-naik, sink rusak, laporan restart-safe, DEVIATION fee/slippage, wiring daemon, kriteria). Hasil: `pytest -m "not integration"`: 1361 passed, 16 deselected; `ruff check`+`ruff format --check`+`mypy` bersih untuk src/aate/live, src/aate/config, tests/unit/live. Sandbox tanpa jaringan ke Indodax dan tanpa API key; tidak ada mutation check. Cek dokumentasi Indodax: izin view/trade/withdraw; IP whitelist tidak disebut di dokumen resmi (dibaca lewat mirror GitHub btcid).
+
+## 2026-12-09 — M8f (ADR-029)
+Tambah: `aate.live.notify`, `evaluator`, `adopt`; CLI `evaluate`, `adopt-manual-close`, `heartbeat --notify`; `LiveDaemon.stop_notice`; `ExitReason.MANUAL`.
+Tes baru: tests/unit/live/test_live_{notify,evaluator,adopt,m8f_wiring}.py (fake transport/SMTP/simulated exchange). Full suite non-integration hijau; ruff check bersih; mypy src bersih; `ruff format --check` masih melaporkan 3 file lama (pra-ada).
+Tidak dijalankan: Telegram/SMTP/Indodax riil, mutation check.

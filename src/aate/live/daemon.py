@@ -134,12 +134,39 @@ class LiveDaemon:
                 self._alert(now, "start_refused", "critical", "; ".join(issues))
                 raise LiveStartRefused(issues)
             self._halt.halt("; ".join(issues)[:500], "auto:preflight", now)
-            self._alert(now, "start_protect_only", "critical", "; ".join(issues))
+            self._alert(
+                now, "start_protect_only", "critical", f"mode={self._mode}; " + "; ".join(issues)
+            )
         else:
-            self._alert(now, "started", "info", "live runner started, start-up checks clean")
+            self._alert(
+                now, "started", "info", f"runner started mode={self._mode}, start-up checks clean"
+            )
         self.started = True
         self._beat(now)
         return issues
+
+    @property
+    def _mode(self) -> str:
+        return "live" if self._require_trading else "shadow"
+
+    def stop_notice(self, now: datetime) -> int:
+        """Call when the runner is about to exit. Open positions are UNPROTECTED from now on (there
+        is no exchange-side stop order), so say so loudly. Returns the number of such positions."""
+        open_positions = [
+            p for p in self._s.positions.positions() if p.state is not PositionState.CLOSED
+        ]
+        if open_positions and self._mode == "live":
+            names = ", ".join(sorted({p.pair.id for p in open_positions}))
+            self._alert(
+                now,
+                "stopped_with_open_position",
+                "critical",
+                f"runner stopped with {len(open_positions)} open position(s) ({names}): "
+                "NOT protected (no exchange-side stop). Restart or close manually NOW.",
+            )
+        else:
+            self._alert(now, "stopped", "info", f"runner stopped mode={self._mode}")
+        return len(open_positions)
 
     def _alert(self, now: datetime, kind: str, severity: str, message: str) -> None:
         if self._ops is not None:

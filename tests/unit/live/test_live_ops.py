@@ -322,7 +322,7 @@ def test_cli_heartbeat_exit_codes(tmp_path, capsys) -> None:  # noqa: ANN001
     state = tmp_path / "state"
     cfg = tmp_path / "cfg.toml"
     text = src.read_text().replace('"CHANGE_ME"', '"0.3"')  # fee placeholders are never defaults
-    cfg.write_text(text.replace('state_dir = "data/live"', f'state_dir = "{state}"'))
+    cfg.write_text(text.replace('state_dir = "data/live"', f'state_dir = "{state.as_posix()}"'))
     assert main(["heartbeat", "--config", str(cfg)]) == 4  # nothing beating yet
     write_heartbeat(
         state / "heartbeat.json", {"at": datetime.now(UTC).isoformat(), "halted": False}
@@ -338,7 +338,7 @@ def _example_cfg(tmp_path, *, drop_pilot=False, edit=None):  # noqa: ANN001, ANN
     from pathlib import Path
 
     text = (Path(__file__).parents[3] / "config" / "aate.example.toml").read_text()
-    text = text.replace('"CHANGE_ME"', '"0.3"').replace("data/live", str(tmp_path / "state"))
+    text = text.replace('"CHANGE_ME"', '"0.3"').replace("data/live", (tmp_path / "state").as_posix())
     if drop_pilot:
         head, rest = text.split("[pilot]\n", 1)
         text = head + "\n# M8e pilot success" + rest.split("\n# M8e pilot success", 1)[1]
@@ -386,7 +386,10 @@ def test_live_mode_refuses_without_declared_criteria_but_shadow_does_not(tmp_pat
     env.clock.set(START)
     app = _app(pilot=pilot(str(tmp_path / "l")), paper=paper())
     app = app.model_copy(
-        update={"execution": app.execution.model_copy(update={"live_orders_enabled": True})}
+        update={
+            "execution": app.execution.model_copy(update={"live_orders_enabled": True}),
+            "pilot_criteria": None,  # do not depend on what the local config/aate.toml declares
+        }
     )
     kw = dict(public=FakePublic(env), reader=env.sim, store=env.store, wall_clock=env.clock)
     with pytest.raises(ConfigError, match="pilot_criteria"):
