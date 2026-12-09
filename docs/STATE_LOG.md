@@ -71,3 +71,9 @@ Baru: `aate.live.ops` (OpsMonitor, heartbeat + `check_heartbeat`, `FileAlertSink
 Tambah: `aate.live.notify`, `evaluator`, `adopt`; CLI `evaluate`, `adopt-manual-close`, `heartbeat --notify`; `LiveDaemon.stop_notice`; `ExitReason.MANUAL`.
 Tes baru: tests/unit/live/test_live_{notify,evaluator,adopt,m8f_wiring}.py (fake transport/SMTP/simulated exchange). Full suite non-integration hijau; ruff check bersih; mypy src bersih; `ruff format --check` masih melaporkan 3 file lama (pra-ada).
 Tidak dijalankan: Telegram/SMTP/Indodax riil, mutation check.
+
+## 2026-12-09 M7h
+Baru: `aate.paper.runner` (`assemble_paper`, `floor_15m`), `aate.paper.cli` + `__main__` (`run`, `report`), script `aate-paper`; CandleService terhubung sebagai `refresh` PaperDaemon. Tes: tests/unit/paper/test_paper_runner.py (9, fake data). ruff+mypy bersih untuk `aate.paper`. Terbuka: belum dijalankan ke Indodax riil; meta/pairs terkunci per run.
+
+## 2026-12-09 M7i
+Baru: log konsol terbaca (`ConsoleFormatter`, `configure_logging(pretty=True)`: jam WIB, nama logger pendek, field kosong dibuang, daftar `rejected` diringkas, redaksi tetap), `aate.paper.console` (banner, blok per tick, hitung mundur interaktif di terminal), hook `on_record` di `assemble_paper`. CLI `aate.paper run`: `--log-format pretty|json|config`, `--log-level`, `--no-color`. Tes: test_paper_console.py (9) + 1 di test_paper_runner. Hanya tampilan; tidak mengubah keputusan trading. Terbuka: belum dilihat di terminal riil Windows.

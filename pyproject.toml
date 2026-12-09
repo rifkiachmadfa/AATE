@@ -28,6 +28,7 @@ dev = [
 
 [project.scripts]
 aate-live = "aate.live.cli:main"
+aate-paper = "aate.paper.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

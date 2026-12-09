@@ -2,8 +2,9 @@
 
 import json
 import logging
+import os
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any, TextIO
 
 from aate.logging.context import get_correlation_id
@@ -75,12 +76,80 @@ class TextFormatter(logging.Formatter):
         return line
 
 
+_WIB = timezone(timedelta(hours=7))
+_LEVELS = {
+    "DEBUG": "DEBUG",
+    "INFO": "INFO ",
+    "WARNING": "WARN ",
+    "ERROR": "ERROR",
+    "CRITICAL": "CRIT ",
+}
+_COLORS = {"DEBUG": "90", "INFO": "37", "WARNING": "33", "ERROR": "31", "CRITICAL": "1;31"}
+_MAX_VALUE = 80
+
+
+def supports_color(stream: TextIO) -> bool:
+    """Colour only on a real terminal, and never when NO_COLOR is set."""
+    if os.environ.get("NO_COLOR") or not hasattr(stream, "isatty") or not stream.isatty():
+        return False
+    if sys.platform == "win32":
+        os.system("")  # noqa: S605, S607 - enables ANSI escape handling on Windows consoles
+    return True
+
+
+def _short(value: Any, limit: int = _MAX_VALUE) -> str:
+    text = value if isinstance(value, str) else json.dumps(value, default=str, ensure_ascii=False)
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+class ConsoleFormatter(logging.Formatter):
+    """Human-readable console lines (WIB clock, short logger names, compact ``key=value`` fields).
+
+    Redaction is applied exactly as in the JSON formatter. Empty values are dropped, long values
+    are truncated, and a bulk ``rejected`` list becomes one indented summary line.
+    """
+
+    def __init__(self, redactor: Redactor, *, color: bool = False) -> None:
+        super().__init__()
+        self._redactor = redactor
+        self._color = color
+
+    def _paint(self, code: str, text: str) -> str:
+        return f"\033[{code}m{text}\033[0m" if self._color else text
+
+    def format(self, record: logging.LogRecord) -> str:
+        clock = datetime.fromtimestamp(record.created, _WIB).strftime("%H:%M:%S")
+        level = _LEVELS.get(record.levelname, record.levelname[:5].ljust(5))
+        name = ".".join(record.name.removeprefix("aate.").split(".")[-2:])
+        head = f"{clock} {level} {name:<20.20} {self._redactor.scrub_text(_message(record))}"
+        fields = self._redactor.redact(_extra_fields(record))
+        rejected = fields.pop("rejected", None) if isinstance(fields, dict) else None
+        pairs = [
+            f"{k}={_short(v)}"
+            for k, v in (fields.items() if isinstance(fields, dict) else ())
+            if v not in (None, "", [], {}, ())
+        ]
+        if pairs:
+            head += "  " + " ".join(pairs)
+        lines = [self._paint(_COLORS.get(record.levelname, "37"), head)]
+        if isinstance(rejected, list) and rejected:
+            reasons = [str(r.get("reason", r)) if isinstance(r, dict) else str(r) for r in rejected]
+            shown = "; ".join(_short(r, 60) for r in reasons[:2])
+            more = f" (+{len(reasons) - 2} lagi)" if len(reasons) > 2 else ""
+            lines.append(self._paint("90", f"           └ contoh: {shown}{more}"))
+        if record.exc_info:
+            lines.append(self._redactor.scrub_text(self.formatException(record.exc_info)))
+        return "\n".join(lines)
+
+
 def configure_logging(
     *,
     level: str = "INFO",
     json_output: bool = True,
     redactor: Redactor | None = None,
     stream: TextIO | None = None,
+    pretty: bool = False,
+    color: bool | None = None,
 ) -> Redactor:
     """Configure the 'aate' logger. Safe to call repeatedly; returns the active Redactor.
 
@@ -93,8 +162,13 @@ def configure_logging(
     for handler in list(logger.handlers):
         if getattr(handler, _HANDLER_MARK, False):
             logger.removeHandler(handler)
-    new_handler = logging.StreamHandler(stream if stream is not None else sys.stderr)
-    new_handler.setFormatter(JsonFormatter(active) if json_output else TextFormatter(active))
+    out = stream if stream is not None else sys.stderr
+    new_handler = logging.StreamHandler(out)
+    if pretty:  # human console output; the machine formats stay the default
+        use_color = supports_color(out) if color is None else color
+        new_handler.setFormatter(ConsoleFormatter(active, color=use_color))
+    else:
+        new_handler.setFormatter(JsonFormatter(active) if json_output else TextFormatter(active))
     setattr(new_handler, _HANDLER_MARK, True)
     logger.addHandler(new_handler)
     _cap_http_library_loggers()
