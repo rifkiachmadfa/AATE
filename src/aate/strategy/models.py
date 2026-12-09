@@ -51,6 +51,10 @@ class WaitCode(StrEnum):
     SETUP_ALREADY_USED = "setup_already_used"
     COOLDOWN_STOP_OUT = "cooldown_stop_out"
     COOLDOWN_ABNORMAL = "cooldown_abnormal"
+    # adaptive layer (M5c)
+    STRATEGY_NOT_SELECTED = "strategy_not_selected"
+    ML_VETO = "ml_veto"
+    ML_ANOMALY_BLOCK = "ml_anomaly_block"
 
 
 class WaitReason(DomainModel):

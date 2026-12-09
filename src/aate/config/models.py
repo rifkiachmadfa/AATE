@@ -319,6 +319,91 @@ class ReentryConfig(ConfigModel):
     abnormal_cooldown_candles: int = Field(gt=0)
 
 
+# Regimes a strategy may be mapped to. TREND_DOWN (spot-only: no short), ABNORMAL and UNKNOWN can
+# never be mapped; a config naming them is rejected by the type itself (fail-closed).
+MappableRegime = Literal["TREND_UP", "RANGE", "HIGH_VOLATILITY"]
+
+
+class StrategyEntryConfig(ConfigModel):
+    """One registry entry (M5a). ``validated`` is an operator claim and needs evidence_ref."""
+
+    id: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+    status: Literal["candidate", "validated"]
+    regimes: tuple[MappableRegime, ...] = Field(min_length=1)
+    # Pointer to the reproducible validation result (ADR number or report path). Required for
+    # ``validated``; ignored for ``candidate``.
+    evidence_ref: str | None = None
+
+    @model_validator(mode="after")
+    def _check_evidence(self) -> "StrategyEntryConfig":
+        if len(set(self.regimes)) != len(self.regimes):
+            raise ValueError("regimes must not repeat")
+        if self.status == "validated" and not (self.evidence_ref or "").strip():
+            raise ValueError("a validated strategy requires evidence_ref")
+        return self
+
+
+class StrategyRegistryConfig(ConfigModel):
+    """Strategy registry (M5a). Optional section; when present every value is REQUIRED (ADR-006).
+
+    Without this section, or with only ``candidate`` entries, the Selector can only WAIT.
+    """
+
+    strategies: tuple[StrategyEntryConfig, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check_unique(self) -> "StrategyRegistryConfig":
+        ids = [e.id for e in self.strategies]
+        if len(set(ids)) != len(ids):
+            raise ValueError("strategy ids must be unique")
+        taken: dict[str, str] = {}
+        for entry in self.strategies:
+            if entry.status != "validated":
+                continue
+            for regime in entry.regimes:
+                if regime in taken:
+                    raise ValueError(
+                        f"regime {regime} has two validated strategies "
+                        f"({taken[regime]}, {entry.id}); ranking is not implemented"
+                    )
+                taken[regime] = entry.id
+        return self
+
+
+class SelectorConfig(ConfigModel):
+    """Strategy Selector hysteresis (M5b). Optional section; when present every value is REQUIRED
+    (ADR-006). ALL VALUES ARE HYPOTHESES. Requires ``[regime]`` and ``[strategy_registry]``.
+
+    Leaving a strategy (regime change, block, no validated mapping) is immediate; ACTIVATING one
+    needs all three gates below. Cooldown is in 15m candles.
+    """
+
+    state_db_path: str = Field(min_length=1)  # its own SQLite file
+    min_persistence_candles: int = Field(gt=0)  # consecutive 15m candles with the same label
+    min_regime_score: Annotated[Decimal, BeforeValidator(to_decimal), Field(ge=0, le=1)]
+    switch_cooldown_candles: int = Field(gt=0)  # after a strategy was deactivated
+
+
+class MlGateConfig(ConfigModel):
+    """How advisory ML output may restrict a setup (M5c). Optional section; when present every
+    value is REQUIRED (ADR-006). ALL VALUES ARE HYPOTHESES. Without it ML is not consulted.
+
+    ML can only veto or block; nothing here can enable, enlarge or loosen anything.
+    """
+
+    entry_quality_veto_below: Annotated[Decimal, BeforeValidator(to_decimal), Field(ge=0, le=1)]
+    anomaly_penalty_start: Annotated[Decimal, BeforeValidator(to_decimal), Field(ge=0, le=1)]
+    anomaly_block_at: Annotated[Decimal, BeforeValidator(to_decimal), Field(ge=0, le=1)]
+    block_on_ood: bool
+
+    @model_validator(mode="after")
+    def _check_relations(self) -> "MlGateConfig":
+        if self.anomaly_penalty_start >= self.anomaly_block_at:
+            raise ValueError("anomaly_penalty_start must be smaller than anomaly_block_at")
+        return self
+
+
 class RiskConfig(ConfigModel):
     """Risk Engine limits (M3a). Optional section; when present every value is REQUIRED (ADR-006).
 
@@ -381,6 +466,9 @@ class AppConfig(ConfigModel):
     regime: RegimeConfig | None = None
     trend_pullback: TrendPullbackConfig | None = None
     reentry: ReentryConfig | None = None
+    strategy_registry: StrategyRegistryConfig | None = None
+    selector: SelectorConfig | None = None
+    ml_gate: MlGateConfig | None = None
     risk: RiskConfig | None = None
     execution: ExecutionConfig | None = None
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
@@ -469,4 +557,25 @@ class AppConfig(ConfigModel):
             o != ":memory:" and Path(o).expanduser().resolve() == mine for o in others
         ):
             raise ValueError("execution.state_db_path must be its own file")
+        return self
+
+    @model_validator(mode="after")
+    def _selector_needs_inputs(self) -> "AppConfig":
+        if self.selector is None:
+            return self
+        if self.regime is None or self.strategy_registry is None:
+            raise ValueError("[selector] requires [regime] and [strategy_registry]")
+        mine = self.selector.state_db_path
+        others = []
+        if self.reentry is not None:
+            others.append(self.reentry.state_db_path)
+        if self.market_data is not None:
+            others.append(self.market_data.history_db_path)
+        if self.execution is not None:
+            others.append(self.execution.state_db_path)
+        resolved = Path(mine).expanduser().resolve()
+        if mine != ":memory:" and any(
+            o != ":memory:" and Path(o).expanduser().resolve() == resolved for o in others
+        ):
+            raise ValueError("selector.state_db_path must be its own file")
         return self

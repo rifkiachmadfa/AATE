@@ -33,3 +33,6 @@ Base 379f940 (berisi juga M4c-e: baseline.py, contracts.py, profile.py, regime_m
 
 ## 2026-12-09 M4 review #2
 Base 351bd93. Fix: `SplitConfig` menolak `embargo_rows < label_horizon_rows` (kebocoran label train->calib); `baseline.dataset_hash` -> `matrix_hash` (nama bentrok dengan `ml.dataset.dataset_hash`). +1 tes. `pytest` penuh hijau, ruff+mypy bersih.
+- 2026-12-09 M5a: registry + config [[strategy_registry.strategies]]; tes: tests/unit/strategy/test_strategy_registry.py + tests/unit/config lolos (sandbox).
+- 2026-12-09 M5b: selector + selector_state + [selector] config; tes: tests/unit/strategy + tests/unit/config lolos; 1 bug cooldown-origin ditemukan tes dan diperbaiki (sandbox).
+- 2026-12-09 M5c: adaptive evaluator + ml gate + [ml_gate]; tes: tests/unit/strategy, tests/unit/ml/test_ml_gate.py, tests/unit/config lolos (sandbox).

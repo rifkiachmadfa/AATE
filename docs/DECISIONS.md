@@ -230,3 +230,34 @@ Rules:
 - `SplitConfig` rejects `embargo_rows < label_horizon_rows` (label leakage). Hash of the trained matrix is stored in the model and report with the schema hash.
 - `EvalReport.adoptable` needs a supplied rule score that the model beats on the untouched test segment; necessary, not sufficient (walk-forward and paper gates remain).
 Not done: no real data run, no walk-forward, no hyper-parameter search, no wiring into Selector/Risk (M5); regime model still uses row-based split; anomaly model has no out-of-sample evaluation.
+
+## ADR-020 — Strategy registry and validated regime mapping (M5a)
+Decision: `aate.strategy.registry` (`StrategyRegistry.lookup(regime)`) returns a strategy only if it is `validated` for that regime; otherwise a coded WAIT/blocked result. Config: optional `[[strategy_registry.strategies]]` (id, version, status, regimes, evidence_ref), every value required (ADR-006).
+Reason: the spec allows the Selector to pick only validated strategies; this makes that rule a data structure, not a convention, before M5b adds hysteresis.
+Constraints:
+- `validated` needs a non-empty `evidence_ref` (operator claim; not verified here) and is bound to the implemented version: a different version, an unknown id, or a missing section selects nothing / is rejected.
+- TREND_DOWN, ABNORMAL, UNKNOWN can never be mapped (rejected by config type and again by the registry). TREND_DOWN -> defensive WAIT; ABNORMAL/UNKNOWN -> blocked.
+- At most one validated strategy per regime; ranking between strategies is not implemented.
+- Shipped config registers Trend-Pullback as `candidate`, so the Selector would WAIT everywhere. Promotion requires a reproducible walk-forward/paper result and its own ADR.
+Not done: Selector, hysteresis, cooldown, persistence across restarts (M5b); wiring into `EntryEvaluator` and ML advice (M5c). Registry is not consulted by any trading path yet. The backtest/paper path (M7) must evaluate candidates directly, since validation is what promotes them.
+
+## ADR-021 — Strategy Selector with hysteresis and cooldown (M5b)
+Decision: `aate.strategy.selector` (`StrategySelector.select`, pure `decide`) wraps the registry (ADR-020) with persisted per-pair state (`SqliteSelectorStateStore`, its own SQLite file, schema version 1002). Config: optional `[selector]` (state_db_path, min_persistence_candles, min_regime_score, switch_cooldown_candles), all required, requires `[regime]` and `[strategy_registry]`, file distinct from the candle, re-entry and execution files.
+Reason: spec requires regime confidence, hysteresis, cooldown and a validated mapping before a strategy change; unconstrained switching is not allowed.
+Constraints:
+- Asymmetric: LEAVING a strategy (regime change, ABNORMAL/UNKNOWN, TREND_DOWN, no validated mapping) is immediate. ACTIVATING needs all gates: regime `persistence_candles`, heuristic score (not a probability, may be None -> fail), and cooldown since the last deactivation. Every failed gate is reported.
+- The cooldown origin is fixed before the gates, so the candle that deactivates a strategy already counts (a direct regime-to-regime switch waits the full cooldown). Found by a test; kept as a regression test.
+- A pair with no stored state starts its cooldown at its first evaluation, so a new or deleted state file never makes a strategy selectable sooner.
+- Unreadable store, failed write, or `store=None` -> WAIT `state_unavailable`; a selection is returned only after its state was persisted. Older candle -> WAIT `stale_input`, state untouched; the same candle re-evaluated gives the same result.
+- `select` must see EVERY regime result so deactivations are recorded. A selection is not a trade signal and never bypasses `EntryEvaluator` or the Risk Engine.
+Not done: wiring into `EntryEvaluator` and ML advice (M5c); thresholds are untuned hypotheses; no backtest of switching behaviour; the regime result's `persistence_candles` is trusted as supplied by the caller. Shipped config still has Trend-Pullback as `candidate`, so the Selector waits everywhere.
+
+## ADR-022 — Adaptive entry evaluation: Selector gate and restrictive-only ML (M5c)
+Decision: `aate.strategy.adaptive.AdaptiveEntryEvaluator` calls the Selector (ADR-021) and the Trend-Pullback `EntryEvaluator` for EVERY regime result and returns `AdaptiveDecision(selection, decision)`. A setup survives only if (1) the Selector selected a validated, runnable strategy for this pair and candle, (2) the strategy produced it, and (3) advisory ML did not veto or block it. New WaitCodes: `strategy_not_selected`, `ml_veto`, `ml_anomaly_block`.
+ML boundary: `strategy` takes an `MlVerdict` that has only `veto`/`block` fields, so ML structurally cannot allow, enlarge or loosen anything. `aate.ml.gate.ml_verdict` translates `Advice` using `anomaly_decision` and `apply_score_advice`; thresholds come from optional `[ml_gate]` (all required, hypotheses). `aate.strategy` does not import `aate.ml` (which pulls numpy/scikit-learn); a test enforces it, so the rule path never depends on the optional `ml` extra.
+Constraints:
+- No verdict = rule-only. Unavailable/stale/invalid advice = neutral; OOD anomaly input blocks when `block_on_ood`. A verdict for another pair or instant is a caller bug and fails closed (`ml_veto`).
+- ML cannot rescue an unselected or rule-rejected entry (tests). Selection must match the pair, candle and a runnable strategy id, else WAIT.
+- The strategy is evaluated even when not selected (output discarded) because evaluation records ABNORMAL cooldowns; skipping it would break that recording.
+Not done: the anomaly penalty multiplier is not consumed (a `Setup` carries no score and the Risk Engine has no input for it; `anomaly_penalty_start` is reserved); ML regime advice (`combine_regime`) is not wired into the regime fed to the Selector; no orchestrator calls this class yet (M7); nothing here has run on real data. Shipped config still has Trend-Pullback as `candidate`, so the adaptive path waits everywhere.
+

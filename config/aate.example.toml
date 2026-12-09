@@ -115,6 +115,32 @@ state_db_path = "data/strategy_state.sqlite"
 stop_out_cooldown_candles = 8       # 2h
 abnormal_cooldown_candles = 8       # 2h
 
+[[strategy_registry.strategies]]
+# OPTIONAL section (M5a). Only status = "validated" strategies can be selected; "candidate"
+# means the Selector WAITs. Trend-Pullback has NOT been validated: promote it only with a
+# reproducible walk-forward/paper result referenced in evidence_ref (and an ADR).
+id = "trend_pullback"
+version = "1"
+status = "candidate"
+regimes = ["TREND_UP"]
+
+[selector]
+# OPTIONAL section (M5b): Strategy Selector hysteresis. Every value is REQUIRED when present.
+# Requires [regime] and [strategy_registry]; its own SQLite file. ALL VALUES ARE HYPOTHESES.
+# Leaving a strategy is immediate; activating one needs persistence, score and cooldown.
+state_db_path = "data/selector_state.sqlite"
+min_persistence_candles = 4         # consecutive 15m candles with the same regime label
+min_regime_score = 0.5              # heuristic regime score, NOT a probability
+switch_cooldown_candles = 8         # 15m candles after a strategy was deactivated (2h)
+
+[ml_gate]
+# OPTIONAL section (M5c): how advisory ML may RESTRICT a setup. Every value is REQUIRED when
+# present. ALL VALUES ARE HYPOTHESES. ML can only veto/block; it never enables or loosens anything.
+entry_quality_veto_below = 0.4      # calibrated entry-quality advice below this vetoes the setup
+anomaly_penalty_start = 0.5         # reserved for the Risk Engine penalty (not consumed yet)
+anomaly_block_at = 0.8              # anomaly score at or above this blocks the setup
+block_on_ood = true                 # out-of-distribution input is treated as anomalous
+
 [risk]
 # OPTIONAL section (M3a): Risk Engine limits. Every value is REQUIRED when present.
 # ALL VALUES ARE INITIAL HYPOTHESES (not optimized). Validate in backtest and paper trading.
