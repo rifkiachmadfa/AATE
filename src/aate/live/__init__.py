@@ -10,10 +10,20 @@ from aate.live.guard import (
     arming_phrase,
 )
 from aate.live.monitor import HaltMonitor, TickHealth
+from aate.live.ops import (
+    Alert,
+    AlertSink,
+    FileAlertSink,
+    HeartbeatCheck,
+    OpsMonitor,
+    build_daily_report,
+    check_heartbeat,
+)
 from aate.live.runner import LiveBundle, Mode, assemble_live
 
 __all__ = [
-    "GuardedGateway", "HaltController", "HaltMonitor", "HaltStatus", "LiveBundle", "LiveDaemon",
-    "LiveExchange", "LiveStartRefused", "Mode", "ShadowGateway", "TickHealth", "arming_phrase",
-    "assemble_live",
+    "Alert", "AlertSink", "FileAlertSink", "GuardedGateway", "HaltController", "HaltMonitor",
+    "HaltStatus", "HeartbeatCheck", "LiveBundle", "LiveDaemon", "LiveExchange", "LiveStartRefused",
+    "Mode", "OpsMonitor", "ShadowGateway", "TickHealth", "arming_phrase", "assemble_live",
+    "build_daily_report", "check_heartbeat",
 ]  # fmt: skip

@@ -215,3 +215,15 @@ max_api_error_ticks = 3              # consecutive refresh/account failures -> h
 max_stale_ticks = 3                  # consecutive ticks with every pilot pair stale -> halt
 slippage_tolerance_bps = "20"        # added to paper.exit_slippage_bps
 fee_tolerance_percent = "0.05"       # added to fees.taker_fee_percent
+heartbeat_interval_seconds = "60"    # M8d: heartbeat.json is rewritten at least this often
+heartbeat_stale_seconds = "300"      # M8d: `python -m aate.live heartbeat` fails when older
+
+# M8e pilot success/abort criteria. Declared BEFORE the pilot starts (like [paper]); part of the
+# arming hash, so editing it after `show-arming` disarms live orders. Live mode refuses to start
+# without this section. ALL VALUES ARE HYPOTHESES. Success is operational, not a profit claim.
+[pilot_criteria]
+min_days = 14                        # shortest pilot window (WIB days)
+max_days = 28                        # hard end; decide then, never extend
+min_closed_trades = 10               # fewer at max_days = inconclusive, not success
+abort_cumulative_loss_percent = "5"  # of pilot.allocation_cap_quote, net of fees -> abort pilot
+abort_max_auto_halts = 3             # automatic halts (not manual) before the pilot is aborted

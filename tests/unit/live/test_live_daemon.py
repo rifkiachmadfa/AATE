@@ -16,6 +16,7 @@ from live_helpers import (
     FakePublic,
     _app,
     _registry,
+    criteria,
     make_env,
     paper,
     pilot,
@@ -62,7 +63,9 @@ def _bundle(tmp_path, mode=Mode.SHADOW, *, reader=None, balances=None, at=END, *
     env.clock.set(at)
     if balances is not None:
         env.sim = SimulatedGateway(env.sim._cfg, env.clock, balances, {BTC: RULES})  # noqa: SLF001
-    app = _app(pilot=pilot(str(tmp_path / "live"), **pilot_over), paper=paper())
+    app = _app(
+        pilot=pilot(str(tmp_path / "live"), **pilot_over), paper=paper(), pilot_criteria=criteria()
+    )
     app = app.model_copy(
         update={"execution": app.execution.model_copy(update={"live_orders_enabled": True})}
     )

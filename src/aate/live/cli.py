@@ -1,4 +1,9 @@
-"""Operator CLI (M8): ``python -m aate.live <run|halt|resume|status|show-arming> --config PATH``.
+"""Operator CLI (M8): ``python -m aate.live <command> --config PATH``.
+
+Commands: run, halt, resume, status, show-arming, heartbeat.
+
+``heartbeat`` is the external watchdog check (M8d): exit 0 = the runner is beating, exit 4 =
+missing/unreadable/stale heartbeat. Run it from cron/systemd and alert on a non-zero exit.
 
 ``run`` is SHADOW unless ``--live --arm "<phrase>"`` is given; the phrase comes from
 ``show-arming`` and binds to the current config, so any config edit disarms it. ``halt`` works
@@ -23,6 +28,7 @@ from aate.exchange.indodax.trade import IndodaxTradeClient
 from aate.exchange.timing import SystemWallClock
 from aate.live.daemon import LiveStartRefused
 from aate.live.guard import HaltController, arming_phrase
+from aate.live.ops import check_heartbeat
 from aate.live.runner import Mode, assemble_live
 from aate.logging import configure_logging
 from aate.marketdata.store import SqliteCandleStore
@@ -33,6 +39,15 @@ def _load(path: str) -> AppConfig:
     if app.pilot is None:
         raise ConfigError("config has no [pilot] section")
     return app
+
+
+def _heartbeat(app: AppConfig):  # type: ignore[no-untyped-def]
+    assert app.pilot is not None
+    return check_heartbeat(
+        Path(app.pilot.state_dir) / "heartbeat.json",
+        datetime.now(UTC),
+        app.pilot.heartbeat_stale_seconds,
+    )
 
 
 def check_arming(app: AppConfig, live: bool, arm: str | None) -> Mode:
@@ -100,7 +115,9 @@ def _run(app: AppConfig, mode: Mode, protect_only: bool) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="aate.live", description=__doc__)
-    ap.add_argument("command", choices=["run", "halt", "resume", "status", "show-arming"])
+    ap.add_argument(
+        "command", choices=["run", "halt", "resume", "status", "show-arming", "heartbeat"]
+    )
     ap.add_argument("--config", required=True)
     ap.add_argument("--live", action="store_true")
     ap.add_argument("--arm")
@@ -122,6 +139,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "status":
             st = halt.status()
             print(f"halted={st.halted} source={st.source} reason={st.reason} at={st.at}")
+            print("heartbeat: " + _heartbeat(app).detail)
+        elif args.command == "heartbeat":
+            check = _heartbeat(app)
+            print(f"{'OK' if check.ok else 'STALE'}: {check.detail} (halted={check.halted})")
+            return 0 if check.ok else 4
         else:
             return _run(app, check_arming(app, args.live, args.arm), args.protect_only)
     except AateError as exc:

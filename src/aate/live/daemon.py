@@ -22,6 +22,7 @@ from aate.execution.orders import OrderState
 from aate.execution.positions import PositionState
 from aate.live.guard import HaltController
 from aate.live.monitor import HaltMonitor, TickHealth
+from aate.live.ops import OpsMonitor
 from aate.marketdata.candles import CandleService
 from aate.orchestration import MarketView, TickRecord
 from aate.paper.stack import Stack
@@ -52,7 +53,9 @@ class LiveDaemon:
         rules: Mapping[str, PairRules],
         quantity_tolerance: Decimal,
         require_trading: bool,
+        ops: OpsMonitor | None = None,
     ) -> None:
+        self._ops = ops  # M8d: observability only; None disables heartbeat/alerts/reports
         self._s, self._account, self._pilot = stack, account, pilot
         self._halt, self._monitor = halt, monitor
         self._market, self._candles = market, candles
@@ -128,10 +131,23 @@ class LiveDaemon:
         issues = self.preflight(now)
         if issues:
             if not protect_only:
+                self._alert(now, "start_refused", "critical", "; ".join(issues))
                 raise LiveStartRefused(issues)
             self._halt.halt("; ".join(issues)[:500], "auto:preflight", now)
+            self._alert(now, "start_protect_only", "critical", "; ".join(issues))
+        else:
+            self._alert(now, "started", "info", "live runner started, start-up checks clean")
         self.started = True
+        self._beat(now)
         return issues
+
+    def _alert(self, now: datetime, kind: str, severity: str, message: str) -> None:
+        if self._ops is not None:
+            self._ops.alert(now, kind, severity, message)
+
+    def _beat(self, now: datetime) -> None:
+        if self._ops is not None:
+            self._ops.beat(now, self._halt.status())
 
     # ------------------------------------------------------------ tick
 
@@ -168,6 +184,19 @@ class LiveDaemon:
         if new_halt is not None:
             _log.error("HALT: %s", new_halt)
             self._cancel_entries(now)
+        if self._ops is not None:
+            try:  # reporting must never stop protection or the next tick
+                self._ops.on_tick(
+                    now,
+                    record=record,
+                    health=health,
+                    halt=self._halt.status(),
+                    context=self._s.loop.last_context,
+                    orders=self._s.execution.ledger.all(),
+                    positions=self._s.positions.positions(),
+                )
+            except Exception as exc:  # noqa: BLE001
+                _log.error("ops reporting failed: %s: %s", type(exc).__name__, exc)
         return record
 
     def _cancel_entries(self, now: datetime) -> int:
@@ -191,15 +220,18 @@ class LiveDaemon:
     ) -> None:
         """Tick shortly after every 15m close until ``should_stop``."""
         margin = float(self._pilot.tick_margin_seconds)
+        beat_every = float(self._pilot.heartbeat_interval_seconds)
         while not should_stop():
             now = now_fn()
+            self._beat(now)  # also notices a manual halt/resume from a second terminal
             boundary = datetime.fromtimestamp((int(now.timestamp()) // 900) * 900, tz=now.tzinfo)
             due = boundary + timedelta(seconds=margin)
             if now >= due and (self._last is None or boundary > self._last):
                 self.tick(boundary)
                 self._last = boundary
             else:
-                sleep(max(1.0, (due - now).total_seconds() if now < due else 30.0))
+                wait = max(1.0, (due - now).total_seconds() if now < due else 30.0)
+                sleep(min(wait, beat_every))
 
 
 __all__ = ["LiveDaemon", "LiveStartRefused"]

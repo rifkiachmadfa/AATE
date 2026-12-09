@@ -10,7 +10,7 @@ sys.path.insert(0, str(_UNIT / "paper"))
 from paper_helpers import BTC, END, RULES, START, STEP, TICKS, make_env  # noqa: E402
 from test_backtest_engine import _app, _registry  # noqa: E402
 
-from aate.config import PaperConfig, PilotConfig  # noqa: E402
+from aate.config import PaperConfig, PilotConfig, PilotCriteriaConfig  # noqa: E402
 from aate.domain import OrderBook, PairInfo, PairsSnapshot  # noqa: E402
 
 __all__ = [
@@ -25,6 +25,7 @@ __all__ = [
     "_registry",
     "pilot",
     "paper",
+    "criteria",
 ]
 
 
@@ -42,8 +43,21 @@ def pilot(state_dir: str = "x", **over) -> PilotConfig:  # noqa: ANN003
         "max_stale_ticks": 2,
         "slippage_tolerance_bps": "20",
         "fee_tolerance_percent": "0.05",
+        "heartbeat_interval_seconds": "60",
+        "heartbeat_stale_seconds": "300",
     }
     return PilotConfig.model_validate({**base, **over})
+
+
+def criteria(**over) -> PilotCriteriaConfig:  # noqa: ANN003
+    base = {
+        "min_days": 14,
+        "max_days": 28,
+        "min_closed_trades": 10,
+        "abort_cumulative_loss_percent": "5",
+        "abort_max_auto_halts": 3,
+    }
+    return PilotCriteriaConfig.model_validate({**base, **over})
 
 
 def paper() -> PaperConfig:

@@ -523,6 +523,8 @@ class PilotConfig(ConfigModel):
     max_stale_ticks: int = Field(gt=0)  # consecutive ticks with every pilot pair stale
     slippage_tolerance_bps: NonNegDec  # added to paper.exit_slippage_bps
     fee_tolerance_percent: NonNegDec  # added to fees.taker_fee_percent (percentage points)
+    heartbeat_interval_seconds: PositiveDec  # M8d: the runner writes heartbeat.json this often
+    heartbeat_stale_seconds: PositiveDec  # M8d: watchdog treats an older heartbeat as down
 
     @field_validator("pairs")
     @classmethod
@@ -539,6 +541,31 @@ class PilotConfig(ConfigModel):
     def _order_within_allocation(self) -> "PilotConfig":
         if self.max_order_notional_quote > self.allocation_cap_quote:
             raise ValueError("pilot.max_order_notional_quote exceeds pilot.allocation_cap_quote")
+        if self.heartbeat_stale_seconds <= self.heartbeat_interval_seconds:
+            raise ValueError("pilot.heartbeat_stale_seconds must exceed heartbeat_interval_seconds")
+        return self
+
+
+class PilotCriteriaConfig(ConfigModel):
+    """Pilot success and abort criteria (M8e). Fixed BEFORE the pilot starts, like ``[paper]``:
+    the section is part of the arming hash, so editing it after ``show-arming`` disarms live
+    orders, and live mode refuses to assemble without it. ALL VALUES ARE HYPOTHESES.
+
+    Success is operational (plumbing works, live costs stay within the halt limits, loss stays
+    inside the budget). It is never a profitability claim: a sub-Rp1M pilot cannot prove an edge.
+    Too few closed trades at ``max_days`` means INCONCLUSIVE, never a longer window.
+    """
+
+    min_days: int = Field(gt=0)  # shortest pilot window (WIB days)
+    max_days: int = Field(gt=0)  # hard end of the window; decide then, do not extend
+    min_closed_trades: int = Field(gt=0)  # below this at max_days: inconclusive
+    abort_cumulative_loss_percent: PositiveDec  # of pilot.allocation_cap_quote, net of fees
+    abort_max_auto_halts: int = Field(gt=0)  # automatic (non-manual) halts before the pilot ends
+
+    @model_validator(mode="after")
+    def _window_is_ordered(self) -> "PilotCriteriaConfig":
+        if self.max_days < self.min_days:
+            raise ValueError("pilot_criteria.max_days is below pilot_criteria.min_days")
         return self
 
 
@@ -566,6 +593,7 @@ class AppConfig(ConfigModel):
     execution: ExecutionConfig | None = None
     paper: PaperConfig | None = None
     pilot: PilotConfig | None = None
+    pilot_criteria: PilotCriteriaConfig | None = None
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
 
     @field_validator("config_version")
@@ -664,6 +692,12 @@ class AppConfig(ConfigModel):
         assert self.risk is not None
         if self.pilot.max_entries_per_day > self.risk.entries_hard_cap:
             raise ValueError("pilot.max_entries_per_day exceeds risk.entries_hard_cap")
+        return self
+
+    @model_validator(mode="after")
+    def _pilot_criteria_needs_pilot(self) -> "AppConfig":
+        if self.pilot_criteria is not None and self.pilot is None:
+            raise ValueError("[pilot_criteria] requires the [pilot] section")
         return self
 
     @model_validator(mode="after")

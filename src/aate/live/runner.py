@@ -7,10 +7,12 @@ tests inject fakes; ``cli`` builds the real Indodax clients. Modes:
   an explicit arming confirmation (checked in the CLI against ``arming_phrase``).
 """
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import StrEnum
 from pathlib import Path
+from typing import cast
 
 from aate.accounting import WIB_OFFSET_MINUTES, DayBoundary
 from aate.config.models import AppConfig
@@ -29,9 +31,10 @@ from aate.live.guard import (
     open_entry_notional,
 )
 from aate.live.monitor import HaltMonitor
+from aate.live.ops import OpsMonitor
 from aate.marketdata.candles import CandleService
 from aate.marketdata.store import CandleStore
-from aate.orchestration import Journal, MlAdvisor
+from aate.orchestration import Journal, MlAdvisor, TickRecord
 from aate.paper import LiveMarketView, SqliteJournal, StackSettings, build_stack
 from aate.strategy import StrategyRegistry
 
@@ -39,6 +42,33 @@ from aate.strategy import StrategyRegistry
 class Mode(StrEnum):
     SHADOW = "shadow"
     LIVE = "live"
+
+
+def _records_of(journal: object) -> Callable[[], Sequence[TickRecord]]:
+    """Tick records of a journal: a method on SqliteJournal, a list on MemoryJournal."""
+    records = getattr(journal, "records", None)
+    if callable(records):
+        return cast("Callable[[], Sequence[TickRecord]]", records)
+    if records is not None:
+        return lambda: list(records)
+    return lambda: []
+
+
+def _paper_records(paper_dir: str) -> Callable[[], Sequence[TickRecord]]:
+    """Paper journal by convention ``<paper.state_dir>/journal.db``; empty when it does not exist
+    (never created here), which the report states as 'paper journal not found'."""
+    path = Path(paper_dir) / "journal.db"
+
+    def read() -> Sequence[TickRecord]:
+        if not path.exists():
+            return []
+        paper_journal = SqliteJournal(path)
+        try:
+            return paper_journal.records()
+        finally:
+            paper_journal.close()
+
+    return read
 
 
 @dataclass
@@ -73,6 +103,8 @@ def assemble_live(
             raise ConfigError("live mode needs a trade gateway")
         if not app.execution.live_orders_enabled:
             raise ConfigError("live mode needs execution.live_orders_enabled = true")
+        if app.pilot_criteria is None:
+            raise ConfigError("live mode needs [pilot_criteria]: declare success/abort BEFORE")
         inner: OrderGateway = trade
         orders_enabled = True
     else:
@@ -98,6 +130,7 @@ def assemble_live(
         window_candles=md.history_lookback_candles,
         max_candle_age_seconds=pilot.max_candle_age_seconds,
     )
+    tick_journal = journal or SqliteJournal(state_dir / "journal.db")
     stack = build_stack(
         app=app,
         registry=registry or StrategyRegistry.from_config(app.strategy_registry),
@@ -110,7 +143,7 @@ def assemble_live(
         settings=StackSettings(
             WIB_OFFSET_MINUTES, paper.exit_slippage_bps, paper.quantity_tolerance
         ),
-        journal=journal or SqliteJournal(state_dir / "journal.db"),
+        journal=tick_journal,
         first_run_at=now,
         ml=ml,
         live_orders_enabled=orders_enabled,
@@ -141,6 +174,16 @@ def assemble_live(
         rules=rules,
         quantity_tolerance=paper.quantity_tolerance,
         require_trading=mode is Mode.LIVE,
+        ops=OpsMonitor(
+            state_dir=state_dir,
+            mode=mode.value,
+            pilot=pilot,
+            fees=app.fees,
+            paper=paper,
+            day=day,
+            records_fn=_records_of(tick_journal),
+            paper_records_fn=_paper_records(paper.state_dir),
+        ),
     )
     return LiveBundle(daemon, halt, guard, mode)
 
