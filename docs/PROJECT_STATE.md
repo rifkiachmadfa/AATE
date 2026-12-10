@@ -16,6 +16,7 @@ Keputusan terkunci: adaptive selection, flexible target, AI/ML advisory awal. De
 | M6 Flexible exits | M6a target, M6b rules, M6c replay offline, M6d trailing/time di PositionManager (off by default, live hanya `validated`) implemented; belum sign-off | 023-025 | Ambang = hipotesis; replay baru diuji dengan data sintetis, belum data riil; belum dipanggil alur trading; trailing/time off by default, live hanya `validated`. |
 | M7 Backtest/paper | M7a akuntansi, M7b `SimulatedGateway`, M7c `TradingLoop.step` (`aate.orchestration`), M7d backtest end-to-end (`aate.backtest`), M7e walk-forward (`aate.walkforward`), M7f paper daemon/report (`aate.paper`), M7g fault-injection tests, M7h paper CLI (`python -m aate.paper run|report`, CandleService terhubung), M7i log/console terbaca implemented; belum sign-off | 026-027, 030 | Batas hari = WIB (ADR-026); M7f belum dijalankan dengan data publik riil (sandbox tanpa jaringan; M7h menghubungkan sync ke daemon lewat CLI, belum diuji ke Indodax riil); M7e belum ada data riil; backtest `research_candidates` hanya untuk riset, bukan bukti validasi. Fill model, participation_rate, spread/depth sintetis = hipotesis; belum ada data riil. |
 | M8 Live pilot | M8a runner (`aate.live`), M8b `[pilot]`+guard+shadow+arming, M8c halt/auto-halt, M8d monitoring (`aate.live.ops`: heartbeat, alert, laporan harian, live vs paper), M8e dokumen + `[pilot_criteria]`, M8f notifier Telegram/email, `evaluate`, `adopt-manual-close`, stop notice implemented; belum sign-off | 028-029 | Tes hanya dengan fake/sim; belum dijalankan ke Indodax riil. Strategi masih `candidate` -> live tetap WAIT. Default `python -m aate.live run` = shadow. |
+| M9 Opportunity Scanner | M9a config+ADR, M9b scoring, M9c `ScannerService`, M9d `SqliteScanStore` implemented (Phase 1, `aate.scanner`); belum sign-off | 031 | Mandiri, belum dipanggil loop/paper (M9e-f). Bobot/ambang = hipotesis; hanya data sintetis; tidak ada klaim edge. Trend memakai FeatureSnapshot 1h/4h, bukan RegimeDetector (ADR-031). Belum dijalankan ke Indodax riil. |
 
 ## Verifikasi terakhir
 M6a/M6b: lihat docs/STATE_LOG.md (2026-12-09), di atas commit e924825.
@@ -32,3 +33,5 @@ Partial fill di beberapa exit, cancel race, jalur gagal SQLite, transisi ilegal,
 `ruff format --check` melaporkan 3 file tes lama.
 
 M7h: `pytest -m "not integration"` lulus penuh di sandbox; ruff+mypy bersih untuk `aate.paper`; 2026-12-09. Detail: docs/STATE_LOG.md.
+
+M9a-d: `pytest -m "not integration"` lulus penuh (termasuk 23 tes scanner baru); ruff+mypy bersih untuk seluruh `src`; 2026-12-10, di atas commit 4562a7e (belum di-commit; patch `aate_m9a-d.patch`).

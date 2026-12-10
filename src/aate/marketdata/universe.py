@@ -12,6 +12,7 @@ tickers at all raises (no universe means WAIT). Rate limiting stops the scan and
 remaining candidates unavailable. The result is a filter, not a ranking: no pair is "preferred".
 """
 
+from collections.abc import Collection
 from datetime import timedelta
 from decimal import Decimal
 
@@ -22,6 +23,7 @@ from aate.domain.errors import (
     DataValidationError,
     ExchangeRateLimitError,
 )
+from aate.domain.market import Pair
 from aate.domain.marketdata import PairInfo, Ticker
 from aate.exchange.market_data import MarketDataSource
 from aate.exchange.timing import WallClock
@@ -57,7 +59,9 @@ class UniverseScanner:
         self._fees = fees
         self._wall = wall_clock
 
-    def scan(self) -> UniverseSnapshot:
+    def scan(self, only: Collection[Pair] | None = None) -> UniverseSnapshot:
+        """Evaluate every IDR pair, or only the pairs in ``only`` (M9: scanner shortlist, so the
+        order-book requests are spent on candidates instead of the whole market)."""
         pairs = self._source.get_pairs()
         tickers = {t.pair: t for t in self._source.get_all_tickers().tickers}
         created_at = self._wall.utcnow()
@@ -67,7 +71,12 @@ class UniverseScanner:
         complete = True
 
         candidates = sorted(
-            (info for info in pairs.pairs if info.pair.is_idr), key=lambda i: i.pair.id
+            (
+                info
+                for info in pairs.pairs
+                if info.pair.is_idr and (only is None or info.pair in only)
+            ),
+            key=lambda i: i.pair.id,
         )
         screened = [(info, self._prefilter(info, tickers.get(info.pair))) for info in candidates]
         for position, (info, early) in enumerate(screened):

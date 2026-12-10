@@ -55,6 +55,39 @@ min_depth_multiple = 5              # quote depth inside the band >= 5x referenc
 max_slippage_bps = 20               # vs best price, for a fill of reference_notional
 max_order_book_age_seconds = 10
 
+[scanner]
+# OPTIONAL section (M9a, ADR-031): Opportunity Scanner (dynamic pairs). Requires [market_data],
+# [universe], [features], [regime]. Every value is REQUIRED when present.
+# ALL VALUES ARE INITIAL HYPOTHESES (not optimized). Validate in replay (M9g) and paper trading.
+watchlist_size = 5                 # K
+full_score_candidates = 12         # M (candle sync + full score); M >= K
+btc_pair = "btc_idr"               # relative-strength reference
+scan_interval_seconds = 900
+watchlist_max_age_seconds = 1800   # older watchlist => no new entries (fail-closed)
+max_requests_per_scan = 60         # must be >= 5 + 3*M
+weight_momentum = 25
+weight_relative_strength = 20
+weight_trend_structure = 25
+weight_volume_expansion = 10
+weight_cost_efficiency = 20
+entry_score_threshold = 60         # 0-100
+retain_score_threshold = 50        # used from M9e; must be <= entry
+momentum_cap_pct = 6               # +/-6% return = full/zero momentum score
+relative_strength_cap_pct = 5
+volume_ratio_full = 3
+max_cost_atr_ratio = 0.35          # round-trip cost / ATR(1h); above => rejected
+overext_start_atr = 2
+overext_full_atr = 4
+pump_24h_start_pct = 10
+pump_24h_full_pct = 25
+pump_7d_start_pct = 25
+pump_7d_full_pct = 60
+overextension_max_penalty = 40
+pd_volume_ratio = 5                # pump-and-dump blocker: volume AND price AND spread
+pd_price_jump_pct = 5
+pd_spread_multiple = 3
+prescore_spread_cap_bps = 25
+
 [features]
 # OPTIONAL section (M2a): indicator parameters. Every value is REQUIRED when present.
 # ALL VALUES ARE INITIAL HYPOTHESES (not optimized). Validate in backtest and paper trading.

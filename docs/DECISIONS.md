@@ -320,3 +320,17 @@ Constraints:
 - The daemon starts AT the last 15m boundary because `SimClock` cannot go backwards.
 - `report` prints status from `[paper]` (window, min trades fixed before results); it is never a profitability claim; research mode is labelled in the report.
 Not done: not run against real Indodax (sandbox has no network); no ML advisor wiring in CLI; no automatic promotion to `validated`.
+
+## ADR-031 — Opportunity Scanner: dynamic pair selection (M9a-d)
+Decision: a standalone, advisory scanner ranks IDR pairs into a top-K `Watchlist`. It never sends orders and does not touch the trading path in Phase 1 (M9a-d); integration is M9e-f, live is deferred (M9i).
+Reason: a fixed pair list cannot adapt; the `Opportunity Scanner` box in ARCHITECTURE.md was unimplemented. Ranking must be transparent, cheap in requests, and consistent with anti-FOMO rules.
+Config: `[scanner]` (ADR-006 rules: every value required, unknown keys rejected, all values HYPOTHESES). Requires `[market_data]`, `[universe]`, `[features]`, `[regime]`. Validators: M >= K, retain <= entry threshold, every `*_full` > `*_start`, `max_requests_per_scan` >= estimate (5 + 3M).
+`MarketDataSource.get_summaries` already exposes 24h/7d prices (`Summaries`); no new exchange method.
+Pipeline (cheapest first): summaries pre-filter (tradable, volume, spread, using `[universe]` thresholds) -> pre-score (24h momentum, relative strength, spread) -> top M -> order-book filter via `UniverseScanner.scan(only=...)` -> 1h/4h candle sync -> full score -> blockers -> entry threshold -> top K.
+Score 0-100 = weighted components (momentum 1h/4h/24h, relative strength vs BTC and universe median, trend structure, 1h volume expansion, round-trip cost vs 1h ATR) minus overextension penalties (ATR distance from EMA/VWAP; 24h/7d pump), capped by `overextension_max_penalty`. Every component, penalty and blocker is recorded.
+Blockers: cost/ATR >= `max_cost_atr_ratio`; pump-and-dump (1h volume spike AND price jump AND spread >= multiple of universe median, all three); 4h downtrend (spot only); required features missing.
+Deviation from the task text: trend structure is computed from the 1h/4h `FeatureSnapshot` (EMA stack, ADX/DI with `[regime].trend_adx_min`), NOT by running `RegimeDetector`, which needs 15m candles and a live order book (more requests). The regime detector and Risk Engine remain the gates at entry time.
+Fail-closed: listing/summaries failure, missing BTC reference, or rate-limit abort => `complete=False`, no entries. `Watchlist.allows_new_entries(now, pair)` requires complete + fresh (`watchlist_max_age_seconds`) + pair listed; a future `created_at` counts as stale. A single pair's failure rejects only that pair.
+Recording (M9d): `SqliteScanStore` appends every scan (full `Watchlist` JSON + flat score rows) because no historical ticker data exists; needed for out-of-sample validation (M9g). Recording errors are logged and never change the scan result.
+Not decided here (later): hysteresis/min-stay/churn/cooldown, open-position pairs always monitored (M9e); dynamic pair set in loop/paper and `--pairs auto` (M9f); replay validation (M9g).
+Not validated: weights, thresholds and the whole ranking are untested on real data; no claim that the top-K outperforms anything.

@@ -574,6 +574,103 @@ class LoggingConfig(ConfigModel):
     json_output: bool = True
 
 
+class ScannerConfig(ConfigModel):
+    """Opportunity Scanner (M9a, ADR-031): dynamic pair selection.
+
+    ALL VALUES ARE INITIAL HYPOTHESES, not optimized; validate in replay (M9g) and paper trading.
+    Optional section as a whole; when present every value is REQUIRED (ADR-006). Requires
+    ``[market_data]``, ``[universe]``, ``[features]`` and ``[regime]`` (checked by ``AppConfig``).
+    Scores are on a 0-100 scale; weights are relative (normalized by their sum).
+    """
+
+    # Sizes. K = watchlist size, M = candidates that get candle sync + full score (M >= K).
+    watchlist_size: int = Field(gt=0, le=50)
+    full_score_candidates: int = Field(gt=0, le=200)
+    # Reference pair for relative strength.
+    btc_pair: str = Field(pattern=r"^[a-z0-9]{1,20}_idr$")
+    # Cadence and fail-closed staleness: an older watchlist allows no new entries.
+    scan_interval_seconds: int = Field(gt=0)
+    watchlist_max_age_seconds: int = Field(gt=0)
+    # Request budget per scan (estimate: 5 listings + M order books + M x 2 candle syncs).
+    max_requests_per_scan: int = Field(gt=0)
+    # Component weights (relative).
+    weight_momentum: PositiveDec
+    weight_relative_strength: PositiveDec
+    weight_trend_structure: PositiveDec
+    weight_volume_expansion: PositiveDec
+    weight_cost_efficiency: PositiveDec
+    # Entry / retain thresholds (score 0-100). Retain applies from M9e (hysteresis).
+    entry_score_threshold: PositiveDec
+    retain_score_threshold: PositiveDec
+    # Momentum: a return of +/- this percent maps to the full score / zero score.
+    momentum_cap_pct: PositiveDec
+    # Relative strength: excess return (vs BTC and vs universe median, 24h) saturating at this.
+    relative_strength_cap_pct: PositiveDec
+    # Volume expansion: 1h volume ratio that earns the full score (ratio 1 earns zero).
+    volume_ratio_full: PositiveDec
+    # Cost efficiency: round-trip cost / ATR(1h) in bps. Ratio 0 is full score; at or above
+    # ``max_cost_atr_ratio`` the pair is rejected (target cannot survive costs).
+    max_cost_atr_ratio: PositiveDec
+    # Overextension penalty (points subtracted, capped by overextension_max_penalty).
+    overext_start_atr: PositiveDec  # |close - EMA/VWAP| in ATR where the penalty starts
+    overext_full_atr: PositiveDec  # ... and where it is at its maximum
+    pump_24h_start_pct: PositiveDec
+    pump_24h_full_pct: PositiveDec
+    pump_7d_start_pct: PositiveDec
+    pump_7d_full_pct: PositiveDec
+    overextension_max_penalty: PositiveDec
+    # Pump-and-dump blocker: ALL three must hold (volume spike AND price jump AND wide spread).
+    pd_volume_ratio: PositiveDec  # 1h volume ratio at or above
+    pd_price_jump_pct: PositiveDec  # 1h return at or above
+    pd_spread_multiple: PositiveDec  # spread / universe median spread at or above
+    # Pre-score (summaries only) weights momentum24h : relative24h : spread, and the cheap
+    # blockers use the same pump thresholds above.
+    prescore_spread_cap_bps: BpsDec  # spread at this value earns zero cost score
+
+    @model_validator(mode="after")
+    def _consistent(self) -> "ScannerConfig":
+        if self.full_score_candidates < self.watchlist_size:
+            raise ValueError("full_score_candidates must be >= watchlist_size")
+        if self.retain_score_threshold > self.entry_score_threshold:
+            raise ValueError("retain_score_threshold must be <= entry_score_threshold")
+        if self.entry_score_threshold > 100:
+            raise ValueError("entry_score_threshold must be <= 100")
+        if self.watchlist_max_age_seconds < self.scan_interval_seconds:
+            raise ValueError("watchlist_max_age_seconds must be >= scan_interval_seconds")
+        for lo, hi in (
+            (self.overext_start_atr, self.overext_full_atr),
+            (self.pump_24h_start_pct, self.pump_24h_full_pct),
+            (self.pump_7d_start_pct, self.pump_7d_full_pct),
+        ):
+            if hi <= lo:
+                raise ValueError("every *_full value must be greater than its *_start value")
+        if self.volume_ratio_full <= 1:
+            raise ValueError("volume_ratio_full must be > 1")
+        if self.overextension_max_penalty > 100:
+            raise ValueError("overextension_max_penalty must be <= 100")
+        needed = self.estimated_requests()
+        if needed > self.max_requests_per_scan:
+            raise ValueError(
+                f"max_requests_per_scan {self.max_requests_per_scan} is below the estimated "
+                f"minimum {needed} for full_score_candidates={self.full_score_candidates}"
+            )
+        return self
+
+    def estimated_requests(self) -> int:
+        """5 calls (pairs, summaries, universe lists, time) + per candidate: book + 2 syncs."""
+        return 5 + self.full_score_candidates * 3
+
+    @property
+    def total_weight(self) -> Decimal:
+        return (
+            self.weight_momentum
+            + self.weight_relative_strength
+            + self.weight_trend_structure
+            + self.weight_volume_expansion
+            + self.weight_cost_efficiency
+        )
+
+
 class AppConfig(ConfigModel):
     config_version: int
     exchange: ExchangeConfig
@@ -581,6 +678,7 @@ class AppConfig(ConfigModel):
     private_exchange: PrivateExchangeConfig | None = None
     market_data: MarketDataConfig | None = None
     universe: UniverseConfig | None = None
+    scanner: ScannerConfig | None = None
     features: FeaturesConfig | None = None
     regime: RegimeConfig | None = None
     trend_pullback: TrendPullbackConfig | None = None
@@ -605,6 +703,15 @@ class AppConfig(ConfigModel):
                 f"this build supports {SUPPORTED_CONFIG_VERSION}"
             )
         return value
+
+    @model_validator(mode="after")
+    def _scanner_needs_its_inputs(self) -> "AppConfig":
+        if self.scanner is None:
+            return self
+        for name in ("market_data", "universe", "features", "regime"):
+            if getattr(self, name) is None:
+                raise ValueError(f"[scanner] requires the [{name}] section")
+        return self
 
     @model_validator(mode="after")
     def _regime_needs_features(self) -> "AppConfig":
