@@ -32,11 +32,17 @@ from aate.paper.runner import assemble_paper, read_meta
 
 
 def _pairs(app: AppConfig, arg: str | None) -> tuple[str, ...]:
+    if arg and arg.strip().lower() == "auto":
+        return ()  # M9f: the scanner chooses the pairs (see _is_auto)
     if arg:
         return tuple(p.strip() for p in arg.split(",") if p.strip())
     if app.pilot is not None:
         return tuple(app.pilot.pairs)
     raise ConfigError("give --pairs (e.g. btc_idr) or declare [pilot].pairs")
+
+
+def _is_auto(arg: str | None) -> bool:
+    return bool(arg) and str(arg).strip().lower() == "auto"
 
 
 def _margin(app: AppConfig, arg: str | None) -> float:
@@ -92,6 +98,7 @@ def _run(app: AppConfig, args: argparse.Namespace) -> int:
             store=SqliteCandleStore(app.market_data.history_db_path),
             wall_clock=wall,
             pair_ids=_pairs(app, args.pairs),
+            auto_pairs=_is_auto(args.pairs),
             research_candidates=args.evaluate_candidates,
             on_record=console.on_record,
         )
@@ -99,7 +106,9 @@ def _run(app: AppConfig, args: argparse.Namespace) -> int:
         recovery = bundle.daemon.start(bundle.clock.utcnow())
         console.print(
             format_banner(
-                pairs=[p.id for p in bundle.pairs],
+                pairs=["auto (scanner watchlist)"]
+                if bundle.auto_pairs
+                else [p.id for p in bundle.pairs],
                 research=bundle.research_candidates,
                 state_dir=str(bundle.state_dir),
                 margin_seconds=margin,
@@ -118,7 +127,7 @@ def _run(app: AppConfig, args: argparse.Namespace) -> int:
             )
         finally:
             console.close()
-            bundle.journal.close()
+            bundle.close()
             print("paper runner dihentikan; state tersimpan.")
     return 0
 
@@ -161,7 +170,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="aate.paper", description=__doc__)
     ap.add_argument("command", choices=["run", "report"])
     ap.add_argument("--config", required=True)
-    ap.add_argument("--pairs", help="comma-separated pair ids; default [pilot].pairs")
+    ap.add_argument(
+        "--pairs",
+        help="comma-separated pair ids, or 'auto' (scanner watchlist; needs [scanner] and "
+        "[watchlist]); default [pilot].pairs",
+    )
     ap.add_argument("--margin-seconds", help="delay after each 15m close; default [pilot]")
     ap.add_argument("--evaluate-candidates", action="store_true")
     ap.add_argument(

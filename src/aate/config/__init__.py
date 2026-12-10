@@ -29,6 +29,7 @@ from aate.config.models import (
     TrailingRuleConfig,
     TrendPullbackConfig,
     UniverseConfig,
+    WatchlistConfig,
 )
 
 __all__ = [
@@ -50,6 +51,7 @@ __all__ = [
     "PrivateExchangeConfig",
     "ReentryConfig",
     "ScannerConfig",
+    "WatchlistConfig",
     "RegimeConfig",
     "RiskConfig",
     "SelectorConfig",

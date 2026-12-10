@@ -88,6 +88,17 @@ pd_price_jump_pct = 5
 pd_spread_multiple = 3
 prescore_spread_cap_bps = 25
 
+[watchlist]
+# OPTIONAL section (M9e, ADR-032): watchlist lifecycle. Requires [scanner]. Every value is
+# REQUIRED when present. ALL VALUES ARE INITIAL HYPOTHESES (not optimized).
+# Hysteresis band = [scanner].entry_score_threshold (to enter) vs retain_score_threshold (to stay).
+min_stay_scans = 4                    # a pair stays at least this many scans before a score exit
+max_churn_per_scan = 2                # max voluntary additions and removals per scan
+cooldown_after_removal_seconds = 3600
+cooldown_after_stop_out_seconds = 14400   # must be >= removal cooldown
+dead_volume_fraction = 0.3            # 24h volume < 30% of volume at admission => dead coin
+dead_spread_multiple = 3              # spread >= 3x spread at admission => dead coin
+
 [features]
 # OPTIONAL section (M2a): indicator parameters. Every value is REQUIRED when present.
 # ALL VALUES ARE INITIAL HYPOTHESES (not optimized). Validate in backtest and paper trading.

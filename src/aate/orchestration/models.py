@@ -1,6 +1,7 @@
 """Ports and journal records for the single-tick orchestrator (M7c)."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
@@ -20,6 +21,24 @@ class MarketView(Protocol):
     def candles(self, pair: Pair, timeframe: Timeframe, now: datetime) -> Sequence[Candle]: ...
 
     def order_book(self, pair: Pair, now: datetime) -> OrderBook | None: ...
+
+
+@dataclass(frozen=True)
+class PairSelection:
+    """Which pairs the loop works on this tick (M9f).
+
+    ``entry``: pairs that may get a NEW entry (watchlist members, fresh, not on cooldown).
+    ``monitored``: pairs whose order book is read and whose positions are managed. The loop
+    always adds every pair with a position or open order, so ``monitored`` can only grow.
+    """
+
+    entry: tuple[Pair, ...]
+    monitored: tuple[Pair, ...]
+    note: str | None = None
+
+
+class PairProvider(Protocol):
+    def selection(self, now: datetime) -> PairSelection: ...
 
 
 class MlAdvisor(Protocol):
@@ -57,6 +76,8 @@ class TickRecord(DomainModel):
     entries_blocked: str | None = None  # tick-level reason; None means entries were evaluated
     protected_positions: int = 0
     submitted: tuple[str, ...] = ()  # authorization ids of entries sent this tick
+    monitored: tuple[Pair, ...] = ()  # M9f: pairs whose book/positions were handled this tick
+    selection_note: str | None = None  # M9f: why the entry set is what it is (e.g. no watchlist)
     pairs: tuple[PairJournal, ...] = ()
 
 

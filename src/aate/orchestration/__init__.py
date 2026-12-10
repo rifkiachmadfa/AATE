@@ -8,6 +8,8 @@ from aate.orchestration.models import (
     MlAdvisor,
     Outcome,
     PairJournal,
+    PairProvider,
+    PairSelection,
     TickRecord,
 )
 
@@ -18,6 +20,8 @@ __all__ = [
     "MlAdvisor",
     "Outcome",
     "PairJournal",
+    "PairProvider",
+    "PairSelection",
     "TickRecord",
     "TradingLoop",
 ]

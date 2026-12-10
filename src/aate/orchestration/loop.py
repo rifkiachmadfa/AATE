@@ -37,6 +37,7 @@ from aate.orchestration.models import (
     MlAdvisor,
     Outcome,
     PairJournal,
+    PairProvider,
     TickRecord,
 )
 from aate.reconciliation.models import ExpectedState
@@ -55,7 +56,7 @@ class TradingLoop:
     def __init__(
         self,
         *,
-        pairs: Sequence[Pair],
+        pairs: Sequence[Pair] = (),
         rules: Mapping[str, PairRules],
         market: MarketView,
         account: PrivateReadSource,
@@ -74,6 +75,7 @@ class TradingLoop:
         journal: Journal,
         ml: MlAdvisor | None = None,
         entry_gate: Callable[[], str | None] | None = None,
+        pair_provider: PairProvider | None = None,
     ) -> None:
         self._pairs = tuple(sorted(pairs, key=lambda p: p.id))  # fixed order: deterministic
         self._rules = rules
@@ -96,12 +98,16 @@ class TradingLoop:
         # M8c: returns a reason to block ALL new entries this tick (halt), else None. Protection
         # and reconciliation are unaffected. An exception from the gate blocks entries too.
         self._entry_gate = entry_gate
+        # M9f: dynamic pair set. Without a provider the fixed ``pairs`` are used (unchanged).
+        self._provider = pair_provider
+        self._monitored: tuple[Pair, ...] = self._pairs
         self.last_context: RiskContext | None = None  # newest successful risk context (monitor)
         self._previous: dict[Pair, RegimeResult] = {}
 
     # ------------------------------------------------------------------ the tick
 
     def step(self, now: datetime) -> TickRecord:
+        entry_pairs, note = self._plan(now)
         books = self._books(now)
         protected = self._protect(books, now)
         self._tracker.ingest_fills(self._fills())
@@ -119,7 +125,7 @@ class TradingLoop:
 
         lines: list[PairJournal] = []
         submitted: list[str] = []
-        for pair in self._pairs:
+        for pair in entry_pairs:
             if blocked is not None or ctx is None:
                 lines.append(
                     PairJournal(pair=pair, outcome=Outcome.SKIPPED, reasons=(blocked or "",))
@@ -137,12 +143,43 @@ class TradingLoop:
             entries_blocked=blocked,
             protected_positions=protected,
             submitted=tuple(submitted),
+            monitored=self._monitored,
+            selection_note=note,
             pairs=tuple(lines),
         )
         self._journal.record(record)
         return record
 
     # ------------------------------------------------------------------ protection / state
+
+    def held_pairs(self) -> set[Pair]:
+        return self._held()
+
+    def _held(self) -> set[Pair]:
+        """Pairs with a live position or an active/unresolved order: ALWAYS monitored (safety)."""
+        held = {p.pair for p in self._positions.positions() if p.state is not PositionState.CLOSED}
+        held.update(o.pair for o in self._exec.tracked_orders())
+        held.update(o.pair for o in self._exec.ledger.unresolved())
+        return held
+
+    def _plan(self, now: datetime) -> tuple[tuple[Pair, ...], str | None]:
+        """Entry pairs and (stored in ``_monitored``) the pairs to read and protect this tick.
+        A provider failure means NO new entries; held and fixed pairs stay monitored."""
+        held = self._held()
+        static = set(self._pairs)
+        if self._provider is None:
+            entry, monitored, note = self._pairs, static | held, None
+        else:
+            try:
+                sel = self._provider.selection(now)
+                entry, note = sel.entry, sel.note
+                monitored = {*sel.monitored, *sel.entry, *static, *held}
+            except Exception as exc:  # noqa: BLE001 - fail closed: no entries, keep protecting
+                _log.warning("pair provider failed: %s", exc)
+                entry, monitored = (), static | held
+                note = f"pair provider failed: {type(exc).__name__}"
+        self._monitored = tuple(sorted(monitored, key=lambda p: p.id))
+        return tuple(sorted(entry, key=lambda p: p.id)), note
 
     def _gate(self) -> str | None:
         if self._entry_gate is None:
@@ -154,7 +191,7 @@ class TradingLoop:
 
     def _books(self, now: datetime) -> dict[str, OrderBook]:
         found: dict[str, OrderBook] = {}
-        for pair in self._pairs:
+        for pair in self._monitored:
             try:
                 book = self._market.order_book(pair, now)
             except (ExchangeError, DataValidationError) as exc:
@@ -209,7 +246,7 @@ class TradingLoop:
         except (ExchangeError, DataValidationError) as exc:
             return None, f"account unavailable: {exc}"
         bids: dict[Pair, Decimal] = {}
-        for pair in self._pairs:
+        for pair in self._monitored:
             book = books.get(pair.id)
             if book is not None and book.best_bid is not None:
                 bids[pair] = book.best_bid.price

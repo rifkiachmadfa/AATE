@@ -671,6 +671,32 @@ class ScannerConfig(ConfigModel):
         )
 
 
+class WatchlistConfig(ConfigModel):
+    """Watchlist lifecycle (M9e, ADR-032): hysteresis, min stay, churn, cooldown, dead coins.
+
+    ALL VALUES ARE INITIAL HYPOTHESES, not optimized. Optional section as a whole; when present
+    every value is REQUIRED (ADR-006). Requires ``[scanner]`` (its entry/retain thresholds are
+    the hysteresis band). Pairs with a position or open order are monitored regardless of any
+    value here (safety rule, enforced in code, not configurable).
+    """
+
+    min_stay_scans: int = Field(ge=1, le=1000)  # scans a pair stays before a score-based exit
+    max_churn_per_scan: int = Field(ge=1, le=50)  # max voluntary additions AND removals per scan
+    cooldown_after_removal_seconds: int = Field(ge=0)
+    cooldown_after_stop_out_seconds: int = Field(ge=0)
+    # Dead-coin detection (never limited by min stay or churn).
+    dead_volume_fraction: Annotated[Decimal, BeforeValidator(to_decimal), Field(gt=0, lt=1)]
+    dead_spread_multiple: PositiveDec  # spread >= multiple x spread at admission
+
+    @model_validator(mode="after")
+    def _consistent(self) -> "WatchlistConfig":
+        if self.cooldown_after_stop_out_seconds < self.cooldown_after_removal_seconds:
+            raise ValueError("stop-out cooldown must be >= removal cooldown")
+        if self.dead_spread_multiple <= 1:
+            raise ValueError("dead_spread_multiple must be > 1")
+        return self
+
+
 class AppConfig(ConfigModel):
     config_version: int
     exchange: ExchangeConfig
@@ -679,6 +705,7 @@ class AppConfig(ConfigModel):
     market_data: MarketDataConfig | None = None
     universe: UniverseConfig | None = None
     scanner: ScannerConfig | None = None
+    watchlist: WatchlistConfig | None = None
     features: FeaturesConfig | None = None
     regime: RegimeConfig | None = None
     trend_pullback: TrendPullbackConfig | None = None
@@ -711,6 +738,12 @@ class AppConfig(ConfigModel):
         for name in ("market_data", "universe", "features", "regime"):
             if getattr(self, name) is None:
                 raise ValueError(f"[scanner] requires the [{name}] section")
+        return self
+
+    @model_validator(mode="after")
+    def _watchlist_needs_scanner(self) -> "AppConfig":
+        if self.watchlist is not None and self.scanner is None:
+            raise ValueError("[watchlist] requires the [scanner] section")
         return self
 
     @model_validator(mode="after")

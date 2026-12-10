@@ -27,13 +27,26 @@ from aate.domain.market import Pair
 from aate.domain.marketdata import Timeframe
 from aate.exchange.market_data import MarketDataSource
 from aate.exchange.timing import WallClock
+from aate.execution import PositionState
+from aate.execution.positions import ExitReason
+from aate.features.engine import FeatureEngine
 from aate.marketdata.candles import CandleService
 from aate.marketdata.store import CandleStore
+from aate.marketdata.universe import UniverseScanner
 from aate.orchestration import Journal, MlAdvisor, TickRecord
 from aate.paper.daemon import PaperDaemon
 from aate.paper.journal import SqliteJournal
 from aate.paper.market import LiveMarketView
 from aate.paper.stack import StackSettings, build_stack
+from aate.scanner import (
+    ScannerService,
+    SqliteLifecycleStore,
+    SqliteScanStore,
+    WatchlistFeed,
+    WatchlistManager,
+    scanner_config_hash,
+    watchlist_config_hash,
+)
 from aate.simulation import SimClock, SimulatedGateway, SimulationConfig
 from aate.strategy import StrategyRegistry
 
@@ -51,6 +64,19 @@ class PaperBundle:
     pairs: tuple[Pair, ...]
     started_at: datetime
     research_candidates: bool
+    feed: WatchlistFeed | None = None  # M9f: set when pairs are chosen by the scanner
+    stores: tuple[object, ...] = ()  # closeables owned by the bundle (scanner/lifecycle DBs)
+
+    @property
+    def auto_pairs(self) -> bool:
+        return self.feed is not None
+
+    def close(self) -> None:
+        self.journal.close()
+        for store in self.stores:
+            close = getattr(store, "close", None)
+            if callable(close):
+                close()
 
 
 class _TeeJournal:
@@ -98,6 +124,7 @@ def assemble_paper(
     store: CandleStore,
     wall_clock: WallClock,
     pair_ids: tuple[str, ...],
+    auto_pairs: bool = False,
     research_candidates: bool = False,
     registry: StrategyRegistry | None = None,
     ml: MlAdvisor | None = None,
@@ -106,7 +133,13 @@ def assemble_paper(
     paper, md = app.paper, app.market_data
     if paper is None or md is None:
         raise ConfigError("paper needs [paper] and [market_data]")
-    if not pair_ids:
+    if auto_pairs:
+        if pair_ids:
+            raise ConfigError("--pairs auto cannot be combined with explicit pair ids")
+        for name in ("scanner", "watchlist", "universe", "features", "regime"):
+            if getattr(app, name) is None:
+                raise ConfigError(f"--pairs auto needs the [{name}] config section")
+    elif not pair_ids:
         raise ConfigError("paper needs at least one pair")
     state_dir = Path(paper.state_dir)
     state_dir.mkdir(parents=True, exist_ok=True)
@@ -115,6 +148,10 @@ def assemble_paper(
     infos = {i.pair.id: i for i in snapshot.pairs}
     pairs: list[Pair] = []
     rules = {}
+    if auto_pairs:  # rules for EVERY tradable IDR pair: the watchlist can pick any of them
+        for pid, known in infos.items():
+            if known.pair.is_idr and known.trading_enabled:
+                rules[pid] = known.rules
     for pid in pair_ids:
         info = infos.get(pid)
         if info is None or not info.trading_enabled:
@@ -125,21 +162,34 @@ def assemble_paper(
     now = wall_clock.utcnow()
     start_at = floor_15m(now)
     meta = read_meta(state_dir)
+    lock: dict[str, object] = (
+        {
+            # M9f: an auto run locks the scanner/lifecycle CONFIG, not the pair list (which moves).
+            "pairs": "auto",
+            "scanner_config_hash": scanner_config_hash(app.scanner),  # type: ignore[arg-type]
+            "watchlist_config_hash": watchlist_config_hash(app.watchlist),  # type: ignore[arg-type]
+        }
+        if auto_pairs
+        else {"pairs": list(pair_ids)}
+    )
     if meta is None:
         started = start_at
         _write_meta(
             state_dir,
             {
                 "started_at": started.isoformat(),
-                "pairs": list(pair_ids),
+                **lock,
                 "research_candidates": research_candidates,
             },
         )
     else:  # a restart: the observation run must stay the same run
-        if meta["pairs"] != list(pair_ids) or meta["research_candidates"] != research_candidates:
+        same = all(meta.get(k) == v for k, v in lock.items())
+        if auto_pairs and meta.get("pairs") != "auto":
+            same = False
+        if not same or meta["research_candidates"] != research_candidates:
             raise ConfigError(
-                "paper_meta.json differs from this run's pairs/research flag; a paper "
-                "observation must not change mid-run (archive state_dir to start a new one)"
+                "paper_meta.json differs from this run's pairs/scanner config/research flag; a "
+                "paper observation must not change mid-run (archive state_dir to start a new one)"
             )
         started = datetime.fromisoformat(str(meta["started_at"]))
 
@@ -151,7 +201,7 @@ def assemble_paper(
         SimulationConfig(fees=app.fees, participation_rate=paper.participation_rate),
         clock,
         {"idr": paper.initial_capital},
-        {p: rules[p.id] for p in pairs},
+        {infos[pid].pair: r for pid, r in rules.items()},
     )
     market = LiveMarketView(
         store,
@@ -160,6 +210,40 @@ def assemble_paper(
         max_candle_age_seconds=paper.max_candle_age_seconds,
     )
     journal = SqliteJournal(state_dir / "journal.db")
+    candles = CandleService(
+        public,
+        store,
+        wall_clock,  # the REAL clock: candle closing is decided against exchange time
+        max_candles_per_request=md.max_candles_per_request,
+        history_lookback_candles=md.history_lookback_candles,
+        max_clock_skew=timedelta(seconds=float(app.exchange.max_quote_age_seconds)),
+    )
+    feed: WatchlistFeed | None = None
+    stores: list[object] = []
+    if auto_pairs:
+        assert app.scanner and app.watchlist and app.universe and app.features and app.regime
+        scan_store = SqliteScanStore(state_dir / "scans.db")
+        life_store = SqliteLifecycleStore(state_dir / "watchlist.db")
+        stores = [scan_store, life_store]
+        scanner = ScannerService(
+            public,
+            UniverseScanner(public, app.universe, app.fees, wall_clock),
+            candles,
+            FeatureEngine(app.features, window_candles=md.history_lookback_candles),
+            scanner_cfg=app.scanner,
+            universe_cfg=app.universe,
+            regime_cfg=app.regime,
+            fees=app.fees,
+            wall_clock=wall_clock,
+            window_candles=md.history_lookback_candles,
+            recorder=scan_store,
+        )
+        feed = WatchlistFeed(
+            scanner,
+            WatchlistManager(app.watchlist, app.scanner, life_store),
+            interval_seconds=app.scanner.scan_interval_seconds,
+            wall_clock=wall_clock,
+        )
     stack = build_stack(
         app=app,
         registry=reg,
@@ -175,15 +259,27 @@ def assemble_paper(
         journal=_TeeJournal(journal, on_record),
         first_run_at=start_at,
         ml=ml,
+        pair_provider=feed,
     )
-    candles = CandleService(
-        public,
-        store,
-        wall_clock,  # the REAL clock: candle closing is decided against exchange time
-        max_candles_per_request=md.max_candles_per_request,
-        history_lookback_candles=md.history_lookback_candles,
-        max_clock_skew=timedelta(seconds=float(app.exchange.max_quote_age_seconds)),
-    )
+    refresh = lambda _now: _sync(candles, pairs)  # noqa: E731
+    pairs_fn = None
+    if feed is not None:
+        feed.attach(
+            held=lambda: stack.loop.held_pairs(),
+            stop_outs=lambda: [
+                (p.position_id, p.pair, p.closed_at or p.created_at)
+                for p in stack.positions.positions()
+                if p.state is PositionState.CLOSED and p.exit_reason is ExitReason.STOP
+            ],
+        )
+        auto_feed = feed
+
+        def refresh(now: datetime) -> None:
+            auto_feed.refresh(now)  # never raises; failure = no new entries
+            # data for every monitored pair (members + held): 15m for entries and protection
+            _sync(candles, list(auto_feed.manager.monitored(stack.loop.held_pairs())))
+
+        pairs_fn = lambda now: auto_feed.manager.monitored(stack.loop.held_pairs())  # noqa: E731,ARG005
     daemon = PaperDaemon(
         stack=stack,
         sim=sim,
@@ -193,10 +289,20 @@ def assemble_paper(
         pairs=pairs,
         rules=rules,
         state_dir=state_dir,
-        refresh=lambda _now: _sync(candles, pairs),
+        refresh=refresh,
+        pairs_fn=pairs_fn,
     )
     return PaperBundle(
-        daemon, sim, clock, journal, state_dir, tuple(pairs), started, research_candidates
+        daemon,
+        sim,
+        clock,
+        journal,
+        state_dir,
+        tuple(pairs),
+        started,
+        research_candidates,
+        feed,
+        tuple(stores),
     )
 
 

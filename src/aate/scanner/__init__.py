@@ -1,5 +1,16 @@
 """Opportunity Scanner (M9, ADR-031): dynamic pair selection. Advisory; never sends orders."""
 
+from aate.scanner.feed import WatchlistFeed
+from aate.scanner.lifecycle import (
+    EventKind,
+    LifecycleEvent,
+    LifecycleResult,
+    LifecycleState,
+    MemoryLifecycleStore,
+    WatchlistManager,
+    watchlist_config_hash,
+)
+from aate.scanner.lifecycle_store import SqliteLifecycleStore
 from aate.scanner.models import (
     Adjustment,
     Blocker,
@@ -25,6 +36,11 @@ __all__ = [
     "Adjustment",
     "Blocker",
     "CandleInputs",
+    "EventKind",
+    "LifecycleEvent",
+    "LifecycleResult",
+    "LifecycleState",
+    "MemoryLifecycleStore",
     "MarketInputs",
     "PairScore",
     "ReferenceInputs",
@@ -32,11 +48,15 @@ __all__ = [
     "ScanRejection",
     "ScannerService",
     "ScoreComponent",
+    "SqliteLifecycleStore",
     "SqliteScanStore",
     "Stage",
     "Watchlist",
+    "WatchlistFeed",
+    "WatchlistManager",
     "WatchlistEntry",
     "full_score",
     "prescore",
     "scanner_config_hash",
+    "watchlist_config_hash",
 ]

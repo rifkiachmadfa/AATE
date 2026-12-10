@@ -77,3 +77,7 @@ Baru: `aate.paper.runner` (`assemble_paper`, `floor_15m`), `aate.paper.cli` + `_
 
 ## 2026-12-09 M7i
 Baru: log konsol terbaca (`ConsoleFormatter`, `configure_logging(pretty=True)`: jam WIB, nama logger pendek, field kosong dibuang, daftar `rejected` diringkas, redaksi tetap), `aate.paper.console` (banner, blok per tick, hitung mundur interaktif di terminal), hook `on_record` di `assemble_paper`. CLI `aate.paper run`: `--log-format pretty|json|config`, `--log-level`, `--no-color`. Tes: test_paper_console.py (9) + 1 di test_paper_runner. Hanya tampilan; tidak mengubah keputusan trading. Terbuka: belum dilihat di terminal riil Windows.
+
+## 2026-12-10 — M9e/M9f (ADR-032)
+Baru: `[watchlist]` config, `aate.scanner.lifecycle` (+`lifecycle_store`, `feed`), `PairSelection`/`PairProvider` + `TradingLoop(pair_provider=)`, `PaperDaemon(pairs_fn=)`, `assemble_paper(auto_pairs=)`, CLI `--pairs auto`, `TickRecord.monitored/selection_note`.
+Tes: tests/unit/scanner/test_watchlist_{lifecycle,feed}.py, tests/unit/paper/test_paper_auto_pairs.py. Suite non-integration hijau. Pelanggaran terarah (held pair tidak ikut monitored) ditangkap 5 tes. Terbuka: tanpa data riil; live (M9i) dan replay (M9g) belum; tanpa displacement member sehat oleh kandidat lebih baik.

@@ -19,7 +19,7 @@ from aate.exchange.order_gateway import OrderGateway
 from aate.exchange.private_source import PrivateReadSource
 from aate.exchange.timing import WallClock
 from aate.execution import ExecutionManager, OrderLedger, PositionManager, SqliteExecutionStore
-from aate.orchestration import Journal, MarketView, MlAdvisor, TradingLoop
+from aate.orchestration import Journal, MarketView, MlAdvisor, PairProvider, TradingLoop
 from aate.reconciliation.reconciler import Reconciler
 from aate.risk import RiskEngine
 from aate.strategy import (
@@ -68,6 +68,7 @@ def build_stack(
     ml: MlAdvisor | None = None,
     live_orders_enabled: bool = True,
     entry_gate: Callable[[], str | None] | None = None,
+    pair_provider: PairProvider | None = None,
 ) -> Stack:
     """Open (or re-open) every store under ``state_dir``. Re-opening is a restart: nothing is
     re-initialized, and the caller then runs ``positions.recover`` before the first tick."""
@@ -134,6 +135,7 @@ def build_stack(
         journal=journal,
         ml=ml,
         entry_gate=entry_gate,
+        pair_provider=pair_provider,
     )
     return Stack(loop, execution, positions, tracker, reconciler)
 

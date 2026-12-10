@@ -37,6 +37,7 @@ class PaperDaemon:
         rules: Mapping[str, PairRules],
         state_dir: Path,
         refresh: Callable[[datetime], None] = lambda now: None,
+        pairs_fn: Callable[[datetime], Sequence[Pair]] | None = None,
     ) -> None:
         self._s = stack
         self._sim = sim
@@ -44,6 +45,7 @@ class PaperDaemon:
         self._market = market
         self._store = store
         self._pairs = tuple(pairs)
+        self._pairs_fn = pairs_fn  # M9f: dynamic (monitored) pairs, e.g. watchlist + held
         self._rules = rules
         self._file = state_dir / "sim_state.json"
         self._refresh = refresh  # e.g. CandleService.sync_many; may raise, handled in tick
@@ -104,7 +106,8 @@ class PaperDaemon:
         a candle actually fed, so a candle that was late to arrive is still fed later."""
         cutoff = self._fed_until if self._fed_until is not None else now - _STEP
         newest = cutoff
-        for pair in self._pairs:
+        pairs = self._pairs if self._pairs_fn is None else tuple(self._pairs_fn(now))
+        for pair in pairs:
             book = self._market.order_book(pair, now)
             if book is not None and book.best_bid is not None and book.best_ask is not None:
                 self._sim.set_quote(pair, book.best_bid.price, book.best_ask.price)
